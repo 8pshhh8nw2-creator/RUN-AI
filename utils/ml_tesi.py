@@ -131,3 +131,124 @@ def simula(passo, rpe, valori):
 def fmt_passo(s):
     s = float(s)
     return f"{int(s // 60)}:{int(round(s % 60)):02d}"
+
+
+# =====================================================================
+# ANALISI AGGIUNTIVE (per la pagina)
+# =====================================================================
+def _rf(n=200):
+    return RandomForestRegressor(n_estimators=n, min_samples_leaf=2, random_state=SEED, n_jobs=-1)
+
+
+def _fit_passo(train, cols, n=200):
+    aug = jitter(train, cols, "Passo (s/km)")
+    m = _rf(n)
+    m.fit(aug[cols], aug["Passo (s/km)"])
+    return m
+
+
+def walk_forward_passo(df, inizio=30):
+    """Origine mobile: per ogni seduta t >= inizio, addestra su 0..t-1 e prevede t."""
+    studio = df[df["Set"] == "studio"].sort_values("Giorno").reset_index(drop=True)
+    righe = []
+    for t in range(inizio, len(studio)):
+        tr = studio.iloc[:t]
+        x = studio.iloc[[t]]
+        mb = _fit_passo(tr, FEATURE_BASE)
+        mc = _fit_passo(tr, FEATURE_CONTESTO)
+        righe.append({"Giorno": x["Giorno"].iloc[0], "Reale": float(x["Passo (s/km)"].iloc[0]),
+                      "Banale": float(tr["Passo (s/km)"].mean()),
+                      "Base": float(mb.predict(x[FEATURE_BASE])[0]),
+                      "Contestuale": float(mc.predict(x[FEATURE_CONTESTO])[0])})
+    out = pd.DataFrame(righe)
+    for c in ("Banale", "Base", "Contestuale"):
+        out[f"Err {c}"] = (out[c] - out["Reale"]).abs()
+        out[f"MAE cum {c}"] = out[f"Err {c}"].expanding().mean()
+    return out
+
+
+def walk_forward_rpe(df, inizio=30):
+    studio = df[df["Set"] == "studio"].sort_values("Giorno").reset_index(drop=True)
+    righe = []
+    for t in range(inizio, len(studio)):
+        tr = studio.iloc[:t]
+        x = studio.iloc[[t]]
+        r = {"Giorno": x["Giorno"].iloc[0], "Reale": int(x["RPE Alto"].iloc[0]), "RPE": float(x["RPE"].iloc[0]),
+             "Banale": float(tr["RPE Alto"].mean())}
+        for nome, cols in (("Base", FEATURE_BASE), ("Contestuale", FEATURE_CONTESTO)):
+            if tr["RPE Alto"].nunique() < 2:
+                r[nome] = r["Banale"]
+                continue
+            lr = make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=2000))
+            lr.fit(tr[cols], tr["RPE Alto"])
+            r[nome] = float(lr.predict_proba(x[cols])[0, 1])
+        righe.append(r)
+    return pd.DataFrame(righe)
+
+
+def auc_semplice(y, p):
+    """AUC = probabilita' che un caso positivo abbia punteggio piu' alto di uno negativo."""
+    y, p = np.asarray(y), np.asarray(p)
+    pos, neg = p[y == 1], p[y == 0]
+    if len(pos) == 0 or len(neg) == 0:
+        return float("nan")
+    return float(np.mean([(a > b) + 0.5 * (a == b) for a in pos for b in neg]))
+
+
+def roc_punti(y, p):
+    y, p = np.asarray(y), np.asarray(p)
+    soglie = np.r_[np.inf, np.sort(np.unique(p))[::-1], -np.inf]
+    P, N = max((y == 1).sum(), 1), max((y == 0).sum(), 1)
+    fpr = [((p >= s) & (y == 0)).sum() / N for s in soglie]
+    tpr = [((p >= s) & (y == 1)).sum() / P for s in soglie]
+    return np.array(fpr), np.array(tpr)
+
+
+def bootstrap_diff(err_a, err_b, n=4000, seed=SEED):
+    """IC 95% della differenza di errore medio (a - b) ricampionando le sedute."""
+    rng = np.random.default_rng(seed)
+    a, b = np.asarray(err_a), np.asarray(err_b)
+    idx = rng.integers(0, len(a), (n, len(a)))
+    d = a[idx].mean(1) - b[idx].mean(1)
+    return float(np.mean(a - b)), float(np.percentile(d, 2.5)), float(np.percentile(d, 97.5)), float((d < 0).mean())
+
+
+def learning_curve_passo(df, taglie=(10, 15, 20, 25, 30, 35, 40)):
+    """Errore sul test usando solo le ultime n sedute di training: piu' dati aiutano?"""
+    tr, te, _ = split_temporale(df)
+    righe = []
+    for n in taglie:
+        if n > len(tr):
+            continue
+        sub = tr.iloc[-n:]
+        r = {"n": n, "Banale": _mae(te["Passo (s/km)"], np.full(len(te), sub["Passo (s/km)"].mean()))}
+        for nome, cols in (("Base", FEATURE_BASE), ("Contestuale", FEATURE_CONTESTO)):
+            m = _fit_passo(sub, cols)
+            r[nome] = _mae(te["Passo (s/km)"], m.predict(te[cols]))
+        righe.append(r)
+    return pd.DataFrame(righe)
+
+
+def dipendenza_parziale(modello, cols, riferimento, feature, n=25):
+    """Come cambia la previsione muovendo UNA variabile, con le altre ai valori di riferimento."""
+    lo, hi = riferimento[feature].quantile(0.05), riferimento[feature].quantile(0.95)
+    griglia = np.linspace(lo, hi, n)
+    base = riferimento[cols].median()
+    X = pd.DataFrame([base.values] * n, columns=cols)
+    X[feature] = griglia
+    return griglia, modello.predict(X)
+
+
+def sensibilita(modello, cols, scenario, scala):
+    """Effetto sul passo di +/- 1 deviazione standard di ciascuna variabile, partendo dallo scenario."""
+    x0 = pd.DataFrame([[scenario[c] for c in cols]], columns=cols)
+    p0 = float(modello.predict(x0)[0])
+    righe = []
+    for c in cols:
+        lo, hi = x0.copy(), x0.copy()
+        lo[c] = max(0.0, lo[c].iloc[0] - scala[c])
+        hi[c] = hi[c].iloc[0] + scala[c]
+        righe.append({"Variabile": c, "meno": float(modello.predict(lo)[0]) - p0, "piu": float(modello.predict(hi)[0]) - p0})
+    out = pd.DataFrame(righe)
+    out["ampiezza"] = (out["piu"] - out["meno"]).abs()
+    return p0, out.sort_values("ampiezza")
