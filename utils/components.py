@@ -70,7 +70,7 @@ def header_block(kicker, title, subtitle, image_url=None, image_tag=None):
 # ogni scena resta completa e statica.
 # =========================================================
 
-THEME = "volt"            # "volt" | "ice" | "signal"
+THEME = "ice"             # "volt" | "ice" | "signal"
 _THEMES = {
     "volt":   ("#C8FF2E", "#3EC9FF"),   # verde lime elettrico + azzurro
     "ice":    ("#00E5FF", "#5B8CFF"),   # coerente con la palette blu attuale
