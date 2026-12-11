@@ -1,8 +1,10 @@
 import base64
+import datetime as _dt
 import math
 import random
-import streamlit as st
+
 import plotly.io as pio
+import streamlit as st
 
 pio.templates.default = "plotly_dark"
 PLOTLY_FONT = dict(family="Inter, sans-serif", color="#B8C2D0")
@@ -54,180 +56,70 @@ def header_block(kicker, title, subtitle, image_url=None, image_tag=None):
 
 
 # =========================================================
-# ILLUSTRAZIONI ORIGINALI (SVG vettoriali, nessuna foto, nessuna
-# dipendenza esterna). Sette scene con lo stesso linguaggio visivo:
-# pannelli "vetro" blu, linee con gradiente blu->ciano, glow morbido.
-#
-# Novita' di questa versione:
-#  - PROFONDITA': pannelli in vetro con ombra, riflesso e bordo a
-#    gradiente; sfondi a livelli; scanline sottile.
-#  - ANIMAZIONI: tracciati che si disegnano, barre che crescono,
-#    segnali che scorrono, marker che corrono sul percorso, ecc.
-#    (SMIL: funziona nei tag <img> di Streamlit; se un renderer non
-#    lo supporta, la scena resta comunque completa e statica).
-#  - DATI CREDIBILI: split coerenti col passo medio, carico a blocchi
-#    3 settimane + 1 di scarico, distribuzione zone ~polarizzata,
-#    serie con rumore deterministico (seed fisso -> sempre uguali).
+# RUNAI · ILLUSTRAZIONI SPORT-TECH
+# ---------------------------------------------------------
+# Linguaggio visivo da "tavola tecnica / telemetria":
+#   - linee sottili, griglia a punti, crocini agli angoli
+#   - un solo colore d'accento (cambia THEME per cambiarlo)
+#   - didascalia FIG.xx in alto, "SCHEMATIC" in basso:
+#     le scene sono illustrazioni, NON risultati.
+#   - nessun valore inventato: compaiono solo elementi veri
+#     della tesi (52 sedute + 13 di test esterno, variabili
+#     pre-seduta, split temporale, KPI SMA/ISLR/IITR/IDET).
+# Animazioni SMIL leggere: se il renderer non le supporta,
+# ogni scena resta completa e statica.
 # =========================================================
 
-C_DEEP, C_NAVY, C_BLUE = "#0B1F3F", "#12386B", "#1B5FA8"
-C_MAIN, C_SKY, C_CYAN, C_TEXT = "#2F8FE0", "#7EC8FF", "#00E5FF", "#E8F6FF"
-SANS = "Inter, 'Segoe UI', Arial, sans-serif"
-MONO = "'JetBrains Mono', Consolas, Menlo, monospace"
+THEME = "volt"            # "volt" | "ice" | "signal"
+_THEMES = {
+    "volt":   ("#C8FF2E", "#3EC9FF"),   # verde lime elettrico + azzurro
+    "ice":    ("#00E5FF", "#5B8CFF"),   # coerente con la palette blu attuale
+    "signal": ("#FF5A1F", "#FFC53D"),   # arancio segnale
+}
+ACC, ACC2 = _THEMES[THEME]
+INK, MUTED, DIM, LINE, PANEL = "#E9EEF4", "#8C97A6", "#5A6573", "#27303B", "#0D1218"
+SANS = "Inter, 'Helvetica Neue', Arial, sans-serif"
+MONO = "'JetBrains Mono', 'IBM Plex Mono', Consolas, Menlo, monospace"
+W, H = 1200, 500
+_DASH = 'stroke-dasharray="2 5"'
 
-# Dati "di scena" modificabili al volo (restano coerenti tra loro)
-N_SESSIONI = 50
-
-
-def _defs():
-    return """
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#2F8FE0" stop-opacity="0.38"/>
-        <stop offset="100%" stop-color="#2F8FE0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="lineG" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#2F8FE0"/><stop offset="100%" stop-color="#00E5FF"/>
-    </linearGradient>
-    <linearGradient id="panelG" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#16427A" stop-opacity="0.88"/>
-        <stop offset="100%" stop-color="#0B1F3F" stop-opacity="0.92"/>
-    </linearGradient>
-    <linearGradient id="glassHi" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
-        <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.03"/>
-        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="edgeG" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#7EC8FF" stop-opacity="0.75"/>
-        <stop offset="50%" stop-color="#2F8FE0" stop-opacity="0.25"/>
-        <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.6"/>
-    </linearGradient>
-    <linearGradient id="barG" x1="0" y1="1" x2="0" y2="0">
-        <stop offset="0%" stop-color="#12386B"/><stop offset="100%" stop-color="#5BB4F5"/>
-    </linearGradient>
-    <linearGradient id="barHiG" x1="0" y1="1" x2="0" y2="0">
-        <stop offset="0%" stop-color="#1B5FA8"/><stop offset="100%" stop-color="#00E5FF"/>
-    </linearGradient>
-    <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#2F8FE0" stop-opacity="0.45"/>
-        <stop offset="100%" stop-color="#2F8FE0" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="peakG" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#3FA0F0"/><stop offset="100%" stop-color="#12386B"/>
-    </linearGradient>
-    <linearGradient id="sweepG" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#00E5FF" stop-opacity="0"/>
-        <stop offset="50%" stop-color="#00E5FF" stop-opacity="0.85"/>
-        <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="sphere" cx="35%" cy="30%" r="75%">
-        <stop offset="0%" stop-color="#BFE6FF"/>
-        <stop offset="45%" stop-color="#2F8FE0"/>
-        <stop offset="100%" stop-color="#0B1F3F"/>
-    </radialGradient>
-    <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%">
-        <feGaussianBlur stdDeviation="5" result="blur"/>
-        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <filter id="shadow" x="-15%" y="-15%" width="130%" height="145%">
-        <feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#00142E" flood-opacity="0.55"/>
-    </filter>
-    <filter id="blur8" x="-30%" y="-100%" width="160%" height="300%">
-        <feGaussianBlur stdDeviation="8"/>
-    </filter>
-    <pattern id="scan" width="6" height="6" patternUnits="userSpaceOnUse">
-        <line x1="0" y1="0.5" x2="6" y2="0.5" stroke="#7EC8FF" stroke-opacity="0.045"/>
-    </pattern>
-    """
-
-
-def _svg(body):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500">'
-            f'<defs>{_defs()}</defs>'
-            f'<ellipse cx="600" cy="250" rx="600" ry="250" fill="url(#glow)" opacity="0.45"/>'
-            f'<rect x="0" y="0" width="1200" height="500" fill="url(#scan)"/>'
-            f'{body}</svg>')
+N_TRAIN, N_TEST_EXT = 52, 13          # sedute reali del dataset
+N_TEST_SPLIT = 12                     # ultime 12 sedute = test (split temporale)
+FEATURES = ["km_7gg", "km", "dislivello", "temp", "vento",
+            "umidita", "sonno", "stress", "lavoro_prima", "lavoro_ieri"]
 
 
 # ---------------------------------------------------------
-# Helper di base
+# Primitive
 # ---------------------------------------------------------
-def _t(x, y, s, size=26, fill=C_TEXT, weight=500, anchor="start", mono=False, op=1.0):
+def _t(x, y, s, size=13, fill=INK, weight=500, anchor="start", mono=True, op=1.0, ls=0.0):
     fam = MONO if mono else SANS
+    lsp = f' letter-spacing="{ls}"' if ls else ""
     return (f'<text x="{x}" y="{y}" font-family="{fam}" font-size="{size}" font-weight="{weight}" '
-            f'fill="{fill}" fill-opacity="{op}" text-anchor="{anchor}">{s}</text>')
+            f'fill="{fill}" fill-opacity="{op}" text-anchor="{anchor}"{lsp}>{s}</text>')
 
 
-def _panel(x, y, w, h, rx=24):
-    """Pannello in vetro: ombra, riflesso in alto, bordo a gradiente."""
-    return (f'<g filter="url(#shadow)"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="url(#panelG)"/></g>'
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="url(#glassHi)"/>'
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="none" stroke="url(#edgeG)" stroke-width="2"/>'
-            f'<path d="M{x + rx},{y + 1.5} H{x + w - rx}" stroke="#FFFFFF" stroke-opacity="0.22" '
-            f'stroke-width="1.5" stroke-linecap="round"/>')
+def _anim(attr, v0, v1, dur, delay=0.0):
+    """Valore iniziale tenuto per `delay`, poi easing fino a v1 (statico = finale)."""
+    tot = dur + delay
+    d = delay / tot if tot else 0
+    return (f'<animate attributeName="{attr}" values="{v0};{v0};{v1}" keyTimes="0;{d:.4f};1" '
+            f'dur="{tot:.2f}s" calcMode="spline" keySplines="0 0 1 1;0.3 0.7 0.2 1" fill="freeze"/>')
 
 
-def _chip_w(text, size=16):
-    return round(size * 0.6 * len(text) + 24)
+def _fade_in(delay, dur=0.5):
+    return _anim("opacity", 0, 1, dur, delay)
 
 
-def _chip(x, y, text, color=C_CYAN, size=16, anchor="start"):
-    x = float(x)
-    y = float(y)
-    size = float(size)
-    text = str(text)
-
-    w = _chip_w(text, size)
-    h = size + 12
-
-    if anchor == "middle":
-        x0 = x - w / 2
-    elif anchor == "end":
-        x0 = x - w
-    else:
-        x0 = x
-
-    return (
-        f'<rect x="{x0:.1f}" y="{y:.1f}" '
-        f'width="{w}" height="{h:.1f}" rx="{h / 2:.1f}" '
-        f'fill="{C_DEEP}" fill-opacity="0.9" '
-        f'stroke="{color}" stroke-opacity="0.7" stroke-width="1.6"/>'
-        + _t(
-            f"{x0 + w / 2:.1f}",
-            f"{y + h / 2 + size * 0.35:.1f}",
-            text,
-            size,
-            color,
-            700,
-            "middle",
-            mono=True,
-        )
-    )
-
-def _dot(x, y, r=6, color=C_CYAN, anim=True):
-    a = ('<animate attributeName="opacity" values="0.4;1;0.4" dur="1.8s" repeatCount="indefinite"/>'
-         if anim else '')
-    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{color}" filter="url(#softGlow)">{a}</circle>'
-
-
-def _ring_pulse(x, y, r0=6, r1=26, color=C_CYAN, dur=2.2, begin=0.0):
-    return (f'<circle cx="{x}" cy="{y}" r="{r0}" fill="none" stroke="{color}" stroke-width="2" stroke-opacity="0">'
-            f'<animate attributeName="r" values="{r0};{r1}" dur="{dur}s" begin="{begin}s" repeatCount="indefinite"/>'
-            f'<animate attributeName="stroke-opacity" values="0.8;0" dur="{dur}s" begin="{begin}s" repeatCount="indefinite"/>'
-            f'</circle>')
-
-
-def _grid(x0, y0, x1, y1, step, op=0.08):
-    s = []
-    for x in range(x0, x1 + 1, step):
-        s.append(f'<line x1="{x}" y1="{y0}" x2="{x}" y2="{y1}"/>')
-    for y in range(y0, y1 + 1, step):
-        s.append(f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}"/>')
-    return f'<g stroke="{C_SKY}" stroke-opacity="{op}" stroke-width="1">{"".join(s)}</g>'
+def _draw(d, stroke, width=1.6, dur=1.6, delay=0.0, op=1.0, extra=""):
+    """Tracciato che si disegna da solo."""
+    return (f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-opacity="{op}" '
+            f'stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" '
+            f'stroke-dashoffset="0"{extra}>{_anim("stroke-dashoffset", 1, 0, dur, delay)}</path>')
 
 
 def _smooth(pts, move="M"):
-    """Curva morbida (Catmull-Rom -> Bezier) che passa per i punti."""
+    """Curva Catmull-Rom -> Bezier che passa per i punti."""
     d = f"{move}{pts[0][0]:.1f},{pts[0][1]:.1f}"
     for i in range(len(pts) - 1):
         p0 = pts[i - 1] if i > 0 else pts[i]
@@ -239,629 +131,623 @@ def _smooth(pts, move="M"):
     return d
 
 
+def _poly(pts):
+    return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+
+
+def _series(seed, n, start, drift, noise, smooth=3):
+    r = random.Random(seed)
+    v, raw = start, []
+    for _ in range(n):
+        v += drift + r.uniform(-noise, noise)
+        raw.append(v)
+    out = []
+    for i in range(n):
+        win = raw[max(0, i - smooth):i + smooth + 1]
+        out.append(sum(win) / len(win))
+    return out
+
+
+def _defs():
+    return (
+        f'<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">'
+        f'<circle cx="1" cy="1" r="1" fill="{MUTED}" fill-opacity="0.28"/></pattern>'
+        f'<radialGradient id="fade" cx="50%" cy="50%" r="62%">'
+        f'<stop offset="0%" stop-color="#fff" stop-opacity="1"/>'
+        f'<stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>'
+        f'<mask id="vmask"><rect width="{W}" height="{H}" fill="url(#fade)"/></mask>'
+        f'<linearGradient id="areaA" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{ACC}" stop-opacity="0.20"/>'
+        f'<stop offset="100%" stop-color="{ACC}" stop-opacity="0"/></linearGradient>'
+        f'<linearGradient id="areaB" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{ACC2}" stop-opacity="0.20"/>'
+        f'<stop offset="100%" stop-color="{ACC2}" stop-opacity="0"/></linearGradient>'
+        f'<linearGradient id="trail" x1="1" y1="0" x2="0" y2="0">'
+        f'<stop offset="0%" stop-color="{ACC}" stop-opacity="0.14"/>'
+        f'<stop offset="100%" stop-color="{ACC}" stop-opacity="0"/></linearGradient>'
+        f'<linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">'
+        f'<stop offset="0%" stop-color="{ACC}" stop-opacity="0"/>'
+        f'<stop offset="50%" stop-color="{ACC}" stop-opacity="0.7"/>'
+        f'<stop offset="100%" stop-color="{ACC}" stop-opacity="0"/></linearGradient>'
+        f'<filter id="glow" x="-80%" y="-80%" width="260%" height="260%">'
+        f'<feGaussianBlur stdDeviation="2.4" result="b"/>'
+        f'<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+    )
+
+
+def _frame(fig, title, sub):
+    m, L = 14, 18
+    corners = "".join(
+        f'<path d="M{x},{y + dy * L} L{x},{y} L{x + dx * L},{y}"/>'
+        for x, y, dx, dy in ((m, m, 1, 1), (W - m, m, -1, 1), (m, H - m, 1, -1), (W - m, H - m, -1, -1)))
+    ruler = "".join(
+        f'<line x1="{40 + i * 8}" y1="{H - 24}" x2="{40 + i * 8}" y2="{H - 24 - (8 if i % 5 == 0 else 4)}"/>'
+        for i in range(26))
+    return (
+        f'<g stroke="{MUTED}" stroke-width="1.5" fill="none" stroke-opacity="0.7">{corners}</g>'
+        f'<rect x="40" y="34" width="8" height="8" fill="{ACC}"/>'
+        + _t(56, 42, "RUNAI", 11, ACC, 700, ls=3)
+        + _t(116, 42, f"/ FIG.{fig:02d}", 11, MUTED, 500, ls=2)
+        + _t(40, 72, title, 22, INK, 600, mono=False, ls=0.3)
+        + _t(40, 92, sub, 10.5, MUTED, 500, ls=1.4)
+        + f'<g stroke="{DIM}" stroke-width="1">{ruler}</g>'
+        + _t(256, H - 24, f"N-OF-1 · {N_TRAIN} + {N_TEST_EXT} SEDUTE", 10, DIM, 600, ls=2)
+        + _t(W - 40, H - 24, "SCHEMATIC · NON IN SCALA", 10, DIM, 600, "end", ls=2)
+    )
+
+
+def _svg(body, fig, title, sub):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">'
+            f'<defs>{_defs()}</defs>'
+            f'<rect width="{W}" height="{H}" fill="url(#dots)" mask="url(#vmask)"/>'
+            f'{body}{_frame(fig, title, sub)}</svg>')
+
+
+def _channel(x0, y0, w, h, idx, label, unit, vals, color=INK, delay=0.0, area=None, smooth=True):
+    """Canale di telemetria: traccia su fascia con linee guida."""
+    lo, hi = min(vals), max(vals)
+    rng = (hi - lo) or 1.0
+    pad = h * 0.14
+    pts = [(x0 + w * i / (len(vals) - 1), y0 + pad + (h - 2 * pad) * (1 - (v - lo) / rng))
+           for i, v in enumerate(vals)]
+    d = _smooth(pts) if smooth else _poly(pts)
+    out = [
+        f'<line x1="{x0}" y1="{y0}" x2="{x0 + w}" y2="{y0}" stroke="{LINE}"/>',
+        f'<line x1="{x0}" y1="{y0 + h}" x2="{x0 + w}" y2="{y0 + h}" stroke="{LINE}"/>',
+        f'<line x1="{x0}" y1="{y0 + h / 2}" x2="{x0 + w}" y2="{y0 + h / 2}" stroke="{LINE}" stroke-dasharray="2 6"/>',
+        _t(x0 + 10, y0 - 9, f"CH{idx}", 10, color, 700, ls=1.5),
+        _t(x0 + 46, y0 - 9, label, 10, MUTED, 600, ls=1.5),
+        _t(x0 + w, y0 - 9, unit, 10, DIM, 500, "end", ls=1),
+    ]
+    if area:
+        out.append(f'<path d="{d} L{x0 + w},{y0 + h} L{x0},{y0 + h} Z" fill="url(#{area})">{_fade_in(delay + 0.8, 1.0)}</path>')
+    out.append(_draw(d, color, 1.6, 1.8, delay))
+    return "".join(out)
+
+
+def _cursor(x0, x1, y0, y1, dur=8.0, begin=2.0):
+    return (f'<g><rect x="{x0 - 46}" y="{y0}" width="46" height="{y1 - y0}" fill="url(#trail)"/>'
+            f'<line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y1}" stroke="{ACC}" stroke-width="1.2"/>'
+            f'<rect x="{x0 - 3.5}" y="{y0 - 7}" width="7" height="7" fill="{ACC}"/>'
+            f'<animateTransform attributeName="transform" type="translate" values="0 0;{x1 - x0} 0" '
+            f'dur="{dur}s" begin="{begin}s" repeatCount="indefinite"/></g>')
+
+
+def _x_axis(x0, w, y, labels, unit=""):
+    out = [f'<line x1="{x0}" y1="{y}" x2="{x0 + w}" y2="{y}" stroke="{MUTED}" stroke-opacity="0.5"/>']
+    n = len(labels) - 1
+    for i, lab in enumerate(labels):
+        x = x0 + w * i / n
+        out.append(f'<line x1="{x:.1f}" y1="{y}" x2="{x:.1f}" y2="{y + 5}" stroke="{MUTED}" stroke-opacity="0.6"/>')
+        if lab != "":
+            out.append(_t(f"{x:.1f}", y + 18, lab, 9.5, DIM, 600, "middle", ls=1))
+    if unit:
+        out.append(_t(x0 + w, y + 32, unit, 9.5, MUTED, 600, "end", ls=1.5))
+    return "".join(out)
+
+
 def _contours(cx, cy, r0, n, gap, seed=0.0):
-    """Curve di livello organiche, come su una mappa topografica."""
     out = []
     for i in range(n):
         r = r0 + i * gap
         pts = []
-        for k in range(72):
-            t = 2 * math.pi * k / 72
-            wob = 1 + 0.07 * math.sin(3 * t + seed + i * 0.6) + 0.04 * math.sin(5 * t - seed * 1.3 + i)
-            pts.append(f"{cx + r * wob * 1.15 * math.cos(t):.1f},{cy + r * wob * math.sin(t):.1f}")
+        for k in range(90):
+            t = 2 * math.pi * k / 90
+            wob = 1 + 0.08 * math.sin(3 * t + seed + i * 0.6) + 0.045 * math.sin(5 * t - seed * 1.3 + i)
+            pts.append(f"{cx + r * wob * 1.2 * math.cos(t):.1f},{cy + r * wob * math.sin(t):.1f}")
         out.append(f'<path d="M{" L".join(pts)} Z"/>')
     return "".join(out)
 
 
 # ---------------------------------------------------------
-# Animazione: valore iniziale tenuto per `delay`, poi easing fino a v1.
-# Il valore STATICO dell'attributo resta quello finale, quindi senza
-# SMIL la scena e' comunque completa.
+# FIG.01 · HOME — percorso GPS + telemetria multicanale
 # ---------------------------------------------------------
-def _anim(attr, v0, v1, dur, delay=0.0, ease=True):
-    tot = dur + delay
-    d = delay / tot
-    spl = ' calcMode="spline" keySplines="0 0 1 1;0.25 0.8 0.25 1"' if ease else ''
-    return (f'<animate attributeName="{attr}" values="{v0};{v0};{v1}" keyTimes="0;{d:.4f};1" '
-            f'dur="{tot:.2f}s"{spl} fill="freeze"/>')
-
-
-def _stroke_path(d, stroke, width, dur=1.6, delay=0.0, glow=True, extra=""):
-    """Tracciato che si 'disegna' da solo (pathLength normalizzato)."""
-    g = (f'<path d="{d}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.28" stroke-width="{width * 2.2:.1f}" '
-         f'stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0">'
-         f'{_anim("stroke-dashoffset", 1, 0, dur, delay)}</path>') if glow else ''
-    return (g + f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-linecap="round" '
-                f'stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" {extra}>'
-                f'{_anim("stroke-dashoffset", 1, 0, dur, delay)}</path>')
-
-
-def _grow_bar(x, base, w, h, fill, delay=0.0, rx=8, flt=""):
-    return (f'<rect x="{x}" y="{base - h:.1f}" width="{w}" height="{h:.1f}" rx="{rx}" fill="{fill}"{flt}>'
-            f'{_anim("height", 0, round(h, 1), 0.9, delay)}'
-            f'{_anim("y", base, round(base - h, 1), 0.9, delay)}</rect>')
-
-
-def _series(seed, n, start, drift, noise):
-    """Serie deterministica con rumore (stesso seed -> stessa curva)."""
-    r = random.Random(seed)
-    v, out = start, []
-    for _ in range(n):
-        v += drift + r.uniform(-noise, noise)
-        out.append(v)
-    return out
-
-
-def _sparkline(x, y, w, h, vals, color="url(#lineG)", delay=0.0, labels=None):
-    lo, hi = min(vals), max(vals)
-    rng = (hi - lo) or 1.0
-    pts = [(x + w * i / (len(vals) - 1), y + h - (v - lo) / rng * h) for i, v in enumerate(vals)]
-    line = _smooth(pts)
-    area = line + f" L{x + w},{y + h} L{x},{y + h} Z"
-    ex, ey = pts[-1]
-    out = (f'<path d="{area}" fill="url(#areaG)"/>'
-           + _stroke_path(line, color, 4, 1.4, delay)
-           + f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="6" fill="{C_CYAN}" filter="url(#softGlow)"/>'
-           + _ring_pulse(f"{ex:.1f}", f"{ey:.1f}", 6, 20, begin=delay))
-    if labels:
-        for (px, _), lab in zip(pts, labels):
-            out += _t(f"{px:.1f}", y + h + 24, lab, 13, C_SKY, 600, "middle", mono=True, op=0.55)
-    return out
-
-
-# ---------------------------------------------------------
-# HOME — mappa GPS del percorso con le metriche di corsa
-# ---------------------------------------------------------
-def _route_points(cx, cy, n=30):
+def _route_points(cx, cy, rx, ry, n=56):
     pts = []
     for i in range(n):
         t = i / (n - 1)
-        a = -math.pi / 2 + 2 * math.pi * 0.965 * t
-        r = 1 + 0.17 * math.sin(3 * a + 0.6) + 0.09 * math.sin(5 * a + 1.4)
-        pts.append((cx + 142 * r * math.cos(a), cy + 100 * r * math.sin(a)))
+        a = -math.pi / 2 + 2 * math.pi * 0.94 * t
+        r = 1 + 0.16 * math.sin(3 * a + 0.6) + 0.08 * math.sin(5 * a + 1.4)
+        pts.append((cx + rx * r * math.cos(a), cy + ry * r * math.sin(a)))
     return pts
 
 
 def _scene_home():
-    cx, cy, R = 380, 255, 205
-    pts = _route_points(cx, cy)
-    sx, sy = pts[0]
-    ex, ey = pts[-1]
+    cx, cy = 330, 292
+    pts = _route_points(cx, cy, 200, 118)
     d = _smooth(pts)
+    sx, sy = pts[0]
     rel = _smooth([(x - sx, y - sy) for x, y in pts])
 
-    # bussola: tacche attorno al disco
-    ticks = []
-    for i in range(48):
-        a = 2 * math.pi * i / 48 - math.pi / 2
-        major = i % 12 == 0
-        r1, r2 = R + 7, R + (21 if major else 13)
-        ticks.append(f'<line x1="{cx + r1 * math.cos(a):.1f}" y1="{cy + r1 * math.sin(a):.1f}" '
-                     f'x2="{cx + r2 * math.cos(a):.1f}" y2="{cy + r2 * math.sin(a):.1f}" '
-                     f'stroke="{C_SKY}" stroke-opacity="{0.8 if major else 0.35}" stroke-width="{2.5 if major else 1.6}" '
-                     f'stroke-linecap="round"/>')
+    # marcatori al km lungo il percorso
+    seg = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    tot = sum(seg)
+    kms = []
+    for k in range(1, 10):
+        target, acc = tot * k / 10, 0.0
+        for i, s in enumerate(seg):
+            if acc + s >= target:
+                f = (target - acc) / s
+                p = (pts[i][0] + f * (pts[i + 1][0] - pts[i][0]), pts[i][1] + f * (pts[i + 1][1] - pts[i][1]))
+                dx, dy = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+                nl = math.hypot(dx, dy) or 1
+                nx, ny = -dy / nl, dx / nl
+                if nx * (p[0] - cx) + ny * (p[1] - cy) < 0:
+                    nx, ny = -nx, -ny
+                kms.append(
+                    f'<g opacity="1">{_fade_in(0.6 + k * 0.18, 0.3)}'
+                    f'<line x1="{p[0] - nx * 7:.1f}" y1="{p[1] - ny * 7:.1f}" x2="{p[0] + nx * 7:.1f}" '
+                    f'y2="{p[1] + ny * 7:.1f}" stroke="{INK}" stroke-width="1.5"/>'
+                    + _t(f"{p[0] + nx * 20:.1f}", f"{p[1] + ny * 20 + 3:.1f}", f"{k:02d}", 9.5, MUTED, 600, "middle")
+                    + '</g>')
+                break
+            acc += s
 
-    roads = [
-        "M170,205 L300,195 L420,235 L600,215", "M200,335 L330,305 L450,345 L590,315",
-        "M335,40 L355,150 L335,265 L375,470", "M470,40 L450,185 L505,305 L485,470",
-    ]
-    road_svg = "".join(
-        f'<path d="{r}" fill="none" stroke="{C_SKY}" stroke-opacity="0.10" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>'
-        f'<path d="{r}" fill="none" stroke="{C_SKY}" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="6 8"/>'
-        for r in roads)
-    river = _smooth([(175, 335), (260, 305), (330, 350), (420, 335), (520, 395), (595, 385)])
+    # canali
+    x0, w = 692, 468
+    pace = _series(5, 70, 282, -0.18, 3.2)
+    hr = _series(3, 70, 138, 0.34, 2.4)
+    elev = [40 + 22 * math.sin(i / 9) + 10 * math.sin(i / 3.7 + 1) for i in range(70)]
+    channels = (_channel(x0, 140, w, 70, 1, "PASSO", "s/km", pace, INK, 0.4)
+                + _channel(x0, 245, w, 70, 2, "FREQUENZA CARDIACA", "bpm", hr, ACC, 0.7, "areaA")
+                + _channel(x0, 350, w, 70, 3, "QUOTA", "m", elev, INK, 1.0)
+                + _x_axis(x0, w, 432, ["0", "", "2", "", "4", "", "6", "", "8", "", "10 km"], "")
+                + _cursor(x0, x0 + w, 126, 424, 9, 2.4))
 
-    pins = ""
-    for idx, lab in ((10, "5"), (20, "10")):
-        px, py = pts[idx]
-        pins += (f'<circle cx="{px:.1f}" cy="{py:.1f}" r="13" fill="{C_DEEP}" stroke="{C_SKY}" stroke-width="3"/>'
-                 + _t(f"{px:.1f}", f"{py + 5:.1f}", lab, 14, C_TEXT, 700, "middle", mono=True))
-
-    # split al km: coerenti col passo medio (4:32)
-    splits = [280, 278, 276, 274, 273, 272, 272, 271, 271, 269, 268, 260]
-    avg = sum(splits) / len(splits)
-    pace = f"{int(avg // 60)}:{int(avg % 60):02d}"
-    bars = ""
-    for i, p in enumerate(splits):
-        h = 14 + (282 - p) * 1.9
-        hi = i == len(splits) - 1
-        bars += _grow_bar(930 + i * 13, 152, 9, h, "url(#barHiG)" if hi else "url(#barG)", 0.5 + i * 0.07, rx=3)
-
-    ecg = "M910,262"
-    for p in range(8):
-        x0 = 910 + p * 80
-        ecg += (f" L{x0 + 22},262 L{x0 + 30},250 L{x0 + 38},288 L{x0 + 46},224 "
-                f"L{x0 + 54},268 L{x0 + 62},262 L{x0 + 80},262")
-    elev = _series(7, 14, 40, 1.2, 9)
-
-    body = f"""
-    <circle cx="{cx}" cy="{cy}" r="{R + 60}" fill="url(#glow)"/>
-    {"".join(ticks)}
-    {_t(cx, cy - R - 26, "N", 16, C_CYAN, 700, "middle", mono=True)}
-    <g filter="url(#shadow)"><circle cx="{cx}" cy="{cy}" r="{R}" fill="url(#panelG)"/></g>
-    <circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="url(#edgeG)" stroke-width="2.5"/>
-    <clipPath id="disc"><circle cx="{cx}" cy="{cy}" r="{R - 2}"/></clipPath>
-    <g clip-path="url(#disc)">
-        {_grid(175, 50, 590, 460, 40, 0.06)}
-        <ellipse cx="520" cy="155" rx="70" ry="42" fill="{C_MAIN}" fill-opacity="0.10"/>
-        <g fill="none" stroke="{C_MAIN}" stroke-opacity="0.28" stroke-width="1.6">{_contours(430, 195, 40, 7, 34, 1.0)}</g>
-        <path d="{river}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.18" stroke-width="16" stroke-linecap="round"/>
-        {road_svg}
-        {_stroke_path(d, "url(#lineG)", 7, 2.4, 0.2)}
-        <path d="{d}" fill="none" stroke="{C_TEXT}" stroke-opacity="0.85" stroke-width="2" stroke-dasharray="2 16" stroke-linecap="round">
-            <animate attributeName="stroke-dashoffset" values="0;-36" dur="1.6s" repeatCount="indefinite"/>
-        </path>
-        {pins}
-        <circle cx="{sx:.1f}" cy="{sy:.1f}" r="12" fill="{C_DEEP}" stroke="{C_SKY}" stroke-width="4"/>
-        <circle cx="{sx:.1f}" cy="{sy:.1f}" r="10" fill="{C_CYAN}" filter="url(#softGlow)">
-            <animateMotion dur="14s" begin="2.2s" repeatCount="indefinite" path="{rel}"/>
-        </circle>
-    </g>
-    <g transform="translate({ex:.1f},{ey:.1f})">
-        <path d="M0,0 C-14,-18 -26,-30 -26,-46 A26,26 0 1 1 26,-46 C26,-30 14,-18 0,0 Z" fill="{C_CYAN}" filter="url(#softGlow)"/>
-        <circle cx="0" cy="-46" r="10" fill="{C_DEEP}"/>
-    </g>
-    <g stroke="{C_SKY}" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="2 7" fill="none">
-        <path d="M575,150 C640,140 660,110 700,108"/>
-        <path d="M585,255 C650,255 690,258 740,258"/>
-        <path d="M570,355 C625,385 655,395 700,395"/>
-    </g>
-    {_panel(700, 40, 400, 135)}
-    {_t(730, 78, "PASSO MEDIO", 22, C_SKY, 600, op=0.85)}
-    {_t(730, 142, pace, 58, C_TEXT, 700, mono=True)}
-    {_t(872, 142, "/km", 26, C_SKY, 500, mono=True)}
-    {_t(930, 78, "SPLIT /KM", 15, C_SKY, 600, mono=True, op=0.6)}
-    {bars}
-    <line x1="926" y1="153" x2="1090" y2="153" stroke="{C_SKY}" stroke-opacity="0.3" stroke-width="1.5"/>
-    {_panel(740, 190, 400, 125)}
-    {_t(770, 225, "FREQUENZA CARDIACA", 22, C_SKY, 600, op=0.85)}
-    {_t(770, 288, "158", 56, C_TEXT, 700, mono=True)}
-    {_t(878, 288, "bpm", 24, C_SKY, 500, mono=True)}
-    <clipPath id="ecgwin"><rect x="935" y="228" width="185" height="70"/></clipPath>
-    <g clip-path="url(#ecgwin)">
-        <g>
-            <path d="{ecg}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.35" stroke-width="9" stroke-linejoin="round"/>
-            <path d="{ecg}" fill="none" stroke="url(#lineG)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-            <animateTransform attributeName="transform" type="translate" from="0 0" to="-80 0" dur="2.4s" repeatCount="indefinite"/>
-        </g>
-    </g>
-    {_panel(700, 330, 400, 130)}
-    {_t(730, 368, "DISTANZA", 22, C_SKY, 600, op=0.85)}
-    {_t(730, 428, "12.4", 52, C_TEXT, 700, mono=True)}
-    {_t(862, 428, "km", 26, C_SKY, 500, mono=True)}
-    {_t(930, 368, "DISLIVELLO  +118 m", 15, C_SKY, 600, mono=True, op=0.6)}
-    {_sparkline(930, 380, 155, 48, elev, delay=0.8)}
-    """
-    return _svg(body)
+    body = (
+        f'<clipPath id="map"><rect x="40" y="112" width="580" height="350"/></clipPath>'
+        f'<g clip-path="url(#map)">'
+        f'<g fill="none" stroke="{DIM}" stroke-opacity="0.5" stroke-width="1">'
+        f'{_contours(240, 240, 20, 9, 24, 0.4)}{_contours(470, 380, 16, 7, 24, 2.1)}</g>'
+        f'</g>'
+        f'<path d="{d}" fill="none" stroke="{LINE}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>'
+        + _draw(d, ACC, 2.4, 2.6, 0.2)
+        + "".join(kms)
+        + f'<rect x="{sx - 6:.1f}" y="{sy - 6:.1f}" width="12" height="12" fill="{PANEL}" stroke="{INK}" stroke-width="1.6"/>'
+        + _t(f"{sx + 14:.1f}", f"{sy - 10:.1f}", "S/F", 10, INK, 700, ls=1.5)
+        + f'<g transform="translate({sx:.1f},{sy:.1f})"><g>'
+          f'<circle r="12" fill="none" stroke="{ACC}" stroke-opacity="0.45"/>'
+          f'<circle r="4" fill="{ACC}" filter="url(#glow)"/>'
+          f'<g stroke="{ACC}" stroke-width="1.2"><line x1="-20" y1="0" x2="-8" y2="0"/><line x1="8" y1="0" x2="20" y2="0"/>'
+          f'<line x1="0" y1="-20" x2="0" y2="-8"/><line x1="0" y1="8" x2="0" y2="20"/></g>'
+          f'<animateMotion dur="16s" begin="2.8s" repeatCount="indefinite" path="{rel}"/></g></g>'
+        + f'<g stroke="{MUTED}" stroke-width="1.2" fill="none"><path d="M590,150 L590,124"/><path d="M584,132 L590,124 L596,132"/></g>'
+        + _t(590, 166, "N", 10, MUTED, 700, "middle")
+        + f'<line x1="645" y1="120" x2="645" y2="450" stroke="{LINE}" stroke-dasharray="3 5"/>'
+        + channels
+    )
+    return _svg(body, 1, "Telemetria di seduta", "GPS · PASSO · FC · QUOTA — FONTE NIKE RUN CLUB")
 
 
 # ---------------------------------------------------------
-# ANALISI STATO DI FORMA — anello di prontezza + biometria
+# FIG.02 · STATO DI FORMA — profilo pre-seduta (radar)
 # ---------------------------------------------------------
 def _scene_analisi():
-    cx, cy = 360, 250
-    heart = "M0,22 C-46,-8 -40,-44 -18,-44 C-8,-44 -2,-38 0,-30 C2,-38 8,-44 18,-44 C40,-44 46,-8 0,22 Z"
-    score = 76
+    cx, cy, R = 310, 282, 136
+    axes = ["SONNO", "STRESS", "KM 7GG", "LAVORO IERI", "LAVORO PRIMA", "TEMP", "UMIDITÀ", "VENTO"]
+    n = len(axes)
+    ang = [math.radians(-90 + 360 * i / n) for i in range(n)]
 
-    ticks = []
-    for i in range(60):
-        a = math.radians(-90 + 6 * i)
-        lit = i < round(score * 0.6)
-        ticks.append(f'<line x1="{cx + 222 * math.cos(a):.1f}" y1="{cy + 222 * math.sin(a):.1f}" '
-                     f'x2="{cx + 234 * math.cos(a):.1f}" y2="{cy + 234 * math.sin(a):.1f}" '
-                     f'stroke="{C_CYAN if lit else C_SKY}" stroke-opacity="{0.85 if lit else 0.2}" '
-                     f'stroke-width="{3 if lit else 2}" stroke-linecap="round"/>')
-    ea = math.radians(-90 + 3.6 * score)
-    endx, endy = cx + 190 * math.cos(ea), cy + 190 * math.sin(ea)
+    def P(fr):
+        return [(cx + R * f * math.cos(a), cy + R * f * math.sin(a)) for f, a in zip(fr, ang)]
 
-    rows = [
-        (60, "HRV · RMSSD", "62", "ms", [54, 58, 51, 60, 63, 59, 62], "▲ 4%", -35),
-        (190, "SMA", "0.41", "", [0.30, 0.35, 0.33, 0.38, 0.36, 0.40, 0.41], "▲ .05", 0),
-        (320, "SONNO", "7h20", "", [6.4, 7.1, 6.8, 7.6, 7.0, 7.2, 7.33], "+12 min", 35),
-    ]
-    parts = []
-    for n, (y, lab, val, unit, series, delta, ang) in enumerate(rows):
-        a = math.radians(ang)
-        sx, sy = cx + 190 * math.cos(a), cy + 190 * math.sin(a)
-        ty = y + 55
-        parts.append(f'<path d="M{sx:.1f},{sy:.1f} C{sx + 80:.1f},{sy:.1f} 640,{ty} 700,{ty}" '
-                     f'fill="none" stroke="{C_SKY}" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="2 7"/>')
-        parts.append(_dot(round(sx, 1), round(sy, 1), 6))
-        parts.append(_panel(700, y, 420, 110))
-        parts.append(_t(730, y + 36, lab, 22, C_SKY, 600, op=0.85))
-        parts.append(_t(730, y + 90, val, 46, C_TEXT, 700, mono=True))
-        vend = 730 + 27.6 * len(val)
-        if unit:
-            parts.append(_t(f"{vend + 10:.1f}", y + 90, unit, 26, C_SKY, 500, mono=True))
-            vend += 10 + 15.6 * len(unit)
-        parts.append(_chip(f"{vend + 18:.1f}", y + 58, delta, C_CYAN, 16))
-        parts.append(_sparkline(955, y + 26, 145, 44, series, delay=0.5 + n * 0.25, labels="LMMGVSD"))
+    def pstr(fr):
+        return " ".join(f"{x:.1f},{y:.1f}" for x, y in P(fr))
 
-    body = f"""
-    <circle cx="{cx}" cy="{cy}" r="270" fill="url(#glow)"/>
-    {"".join(ticks)}
-    <circle cx="{cx}" cy="{cy}" r="190" fill="none" stroke="{C_NAVY}" stroke-width="28"/>
-    <circle cx="{cx}" cy="{cy}" r="190" fill="none" stroke="{C_MAIN}" stroke-opacity="0.25" stroke-width="40" stroke-linecap="round"
-            pathLength="100" stroke-dasharray="{score} 100" transform="rotate(-90 {cx} {cy})"/>
-    <circle cx="{cx}" cy="{cy}" r="190" fill="none" stroke="url(#lineG)" stroke-width="28" stroke-linecap="round"
-            pathLength="1" stroke-dasharray="{score / 100:.2f} 1" transform="rotate(-90 {cx} {cy})">
-        <animate attributeName="stroke-dasharray" values="0 1;0 1;{score / 100:.2f} 1" keyTimes="0;0.001;1" dur="1.8s" fill="freeze"
-                 calcMode="spline" keySplines="0 0 1 1;0.25 0.8 0.25 1"/>
-    </circle>
-    {_dot(f"{endx:.1f}", f"{endy:.1f}", 9)}
-    {_ring_pulse(f"{endx:.1f}", f"{endy:.1f}", 9, 30)}
-    <circle cx="{cx}" cy="{cy}" r="160" fill="none" stroke="{C_SKY}" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="2 11">
-        <animateTransform attributeName="transform" type="rotate" from="0 {cx} {cy}" to="360 {cx} {cy}" dur="40s" repeatCount="indefinite"/>
-    </circle>
-    <circle cx="{cx}" cy="{cy}" r="148" fill="none" stroke="{C_CYAN}" stroke-opacity="0.18" stroke-width="1.5" stroke-dasharray="40 24">
-        <animateTransform attributeName="transform" type="rotate" from="360 {cx} {cy}" to="0 {cx} {cy}" dur="55s" repeatCount="indefinite"/>
-    </circle>
-    <g filter="url(#shadow)"><circle cx="{cx}" cy="{cy}" r="128" fill="url(#panelG)"/></g>
-    <circle cx="{cx}" cy="{cy}" r="128" fill="url(#glassHi)"/>
-    <circle cx="{cx}" cy="{cy}" r="128" fill="none" stroke="url(#edgeG)" stroke-width="2"/>
-    <g transform="translate({cx},{cy - 50})">
-        <path d="{heart}" fill="url(#lineG)" filter="url(#softGlow)">
-            <animateTransform attributeName="transform" type="scale" values="1;1.1;1" dur="1.2s" repeatCount="indefinite"/>
-        </path>
-    </g>
-    {_t(cx - 8, cy + 50, score, 74, C_TEXT, 700, "middle", mono=True)}
-    {_t(cx + 50, cy + 50, "/100", 22, C_SKY, 500, "start", mono=True, op=0.8)}
-    {_t(cx, cy + 90, "FORMA", 24, C_SKY, 600, "middle", op=0.9)}
-    {"".join(parts)}
-    """
-    return _svg(body)
+    rings = "".join(f'<polygon points="{pstr([k / 4] * n)}" fill="none" stroke="{LINE}" '
+                    f'{_DASH if k != 4 else ""}/>' for k in (1, 2, 3, 4))
+    spokes = "".join(f'<line x1="{cx}" y1="{cy}" x2="{x:.1f}" y2="{y:.1f}" stroke="{LINE}"/>' for x, y in P([1] * n))
+    labels = ""
+    for lab, a in zip(axes, ang):
+        lx, ly = cx + (R + 24) * math.cos(a), cy + (R + 24) * math.sin(a) + 4
+        anc = "middle" if abs(math.cos(a)) < 0.3 else ("start" if math.cos(a) > 0 else "end")
+        labels += _t(f"{lx:.1f}", f"{ly:.1f}", lab, 10, MUTED, 600, anc, ls=1.4)
 
+    mean = [0.55, 0.50, 0.60, 0.50, 0.48, 0.55, 0.50, 0.45]
+    shapes = [[0.80, 0.32, 0.70, 0.40, 0.62, 0.48, 0.66, 0.30],
+              [0.50, 0.72, 0.45, 0.78, 0.35, 0.82, 0.40, 0.58],
+              [0.68, 0.45, 0.84, 0.28, 0.52, 0.62, 0.56, 0.40]]
+    cyc = shapes + [shapes[0]]
+    spl = ' calcMode="spline" keyTimes="0;0.333;0.667;1" keySplines="0.45 0 0.2 1;0.45 0 0.2 1;0.45 0 0.2 1"'
+    poly = (f'<polygon points="{pstr(shapes[0])}" fill="{ACC}" fill-opacity="0.10" stroke="{ACC}" stroke-width="1.8" '
+            f'stroke-linejoin="round"><animate attributeName="points" values="{";".join(pstr(s) for s in cyc)}" '
+            f'dur="10s" begin="1s" repeatCount="indefinite"{spl}/></polygon>')
+    verts = ""
+    for i in range(n):
+        xs = ";".join(f"{P(s)[i][0]:.1f}" for s in cyc)
+        ys = ";".join(f"{P(s)[i][1]:.1f}" for s in cyc)
+        x, y = P(shapes[0])[i]
+        verts += (f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="{PANEL}" stroke="{ACC}" stroke-width="1.6">'
+                  f'<animate attributeName="cx" values="{xs}" dur="10s" begin="1s" repeatCount="indefinite"{spl}/>'
+                  f'<animate attributeName="cy" values="{ys}" dur="10s" begin="1s" repeatCount="indefinite"{spl}/></circle>')
 
-# ---------------------------------------------------------
-# STATISTICHE — carico settimanale + zone di intensita'
-# ---------------------------------------------------------
-def _scene_stats():
-    # km/settimana: blocchi da 3 settimane di carico + 1 di scarico
-    vals = [38, 42, 47, 36, 44, 49, 54, 41, 50, 55, 60, 46]
-    avg = [sum(vals[max(0, i - 3):i + 1]) / len(vals[max(0, i - 3):i + 1]) for i in range(len(vals))]
-    base, k = 410, 4.6
-    bars, pts, xl = [], [], []
-    for i, v in enumerate(vals):
-        x = 112 + i * 52
-        hi = i == len(vals) - 1
-        fill = "url(#barHiG)" if hi else "url(#barG)"
-        flt = ' filter="url(#softGlow)"' if hi else ""
-        bars.append(_grow_bar(x, base, 34, v * k, fill, 0.1 + i * 0.07, 8, flt))
-        pts.append((x + 17, base - avg[i] * k))
-        xl.append(_t(x + 17, 432, f"S{i + 1}", 13, C_SKY, 600, "middle", mono=True, op=0.55))
-    ylab = "".join(
-        _t(96, base - v * k + 5, str(v), 14, C_SKY, 600, "end", mono=True, op=0.55)
-        + f'<line x1="104" y1="{base - v * k:.1f}" x2="732" y2="{base - v * k:.1f}" stroke="{C_SKY}" stroke-opacity="0.09" stroke-width="1"/>'
-        for v in (0, 20, 40, 60))
+    legend = (f'<line x1="40" y1="122" x2="66" y2="122" stroke="{ACC}" stroke-width="1.8"/>'
+              + _t(74, 126, "SEDUTA DEL GIORNO", 9.5, INK, 600, ls=1.3)
+              + f'<line x1="40" y1="140" x2="66" y2="140" stroke="{MUTED}" stroke-width="1.5" stroke-dasharray="4 4"/>'
+              + _t(74, 144, f"MEDIA {N_TRAIN} SEDUTE", 9.5, MUTED, 600, ls=1.3))
 
-    segs = [14, 52, 17, 11, 6]
-    cols = [C_NAVY, C_BLUE, C_MAIN, C_SKY, C_CYAN]
-    donut, off = [], 0.0
-    for n, (v, c) in enumerate(zip(segs, cols)):
-        a0 = math.radians(-90 + (off + 0.6) * 3.6)
-        a1 = math.radians(-90 + (off + v - 0.6) * 3.6)
-        x0, y0 = 970 + 105 * math.cos(a0), 235 + 105 * math.sin(a0)
-        x1, y1 = 970 + 105 * math.cos(a1), 235 + 105 * math.sin(a1)
-        large = 1 if (a1 - a0) > math.pi else 0
-        dseg = f"M{x0:.1f},{y0:.1f} A105,105 0 {large} 1 {x1:.1f},{y1:.1f}"
-        donut.append(_stroke_path(dseg, c, 36, 0.7, 0.3 + n * 0.25, glow=False))
-        off += v
-    legend = "".join(
-        f'<circle cx="{855 + i * 58}" cy="372" r="9" fill="{c}"/>'
-        + _t(855 + i * 58, 406, f"Z{i + 1}", 18, C_SKY, 600, "middle", mono=True, op=0.9)
-        + _t(855 + i * 58, 430, f"{segs[i]}%", 15, C_TEXT, 600, "middle", mono=True, op=0.7)
-        for i, c in enumerate(cols))
+    # tabella variabili pre-seduta
+    src = {"SONNO": "auto-valutato", "STRESS": "auto-valutato", "KM 7GG": "NRC · 7 gg calendario",
+           "LAVORO IERI": "diario", "LAVORO PRIMA": "diario", "TEMP": "Apple Weather",
+           "UMIDITÀ": "Apple Weather", "VENTO": "Apple Weather"}
+    tx, ty = 640, 128
+    tab = (_t(tx, ty, "VARIABILE", 9.5, DIM, 700, ls=2) + _t(tx + 170, ty, "FONTE", 9.5, DIM, 700, ls=2)
+           + _t(1160, ty, "LIVELLO", 9.5, DIM, 700, "end", ls=2)
+           + f'<line x1="{tx}" y1="{ty + 10}" x2="1160" y2="{ty + 10}" stroke="{MUTED}" stroke-opacity="0.5"/>')
+    for i, lab in enumerate(axes):
+        y = ty + 38 + i * 37
+        lit = round(shapes[0][i] * 10)
+        segs = "".join(
+            f'<rect x="{1160 - 10 * 13 + k * 13 + 3}" y="{y - 9}" width="10" height="8" '
+            f'fill="{ACC if k < lit else LINE}">{_fade_in(0.5 + i * 0.08 + k * 0.03, 0.2) if k < lit else ""}</rect>'
+            for k in range(10))
+        tab += (_t(tx, y, lab.lower().replace(" ", "_").replace("à", "a"), 12.5, INK, 500)
+                + _t(tx + 170, y, src[lab], 11, MUTED, 500)
+                + segs
+                + f'<line x1="{tx}" y1="{y + 14}" x2="1160" y2="{y + 14}" stroke="{LINE}"/>')
 
-    mpts = _smooth(pts)
-    body = f"""
-    {_panel(60, 50, 700, 400)}
-    {_t(90, 88, "CARICO SETTIMANALE · KM", 18, C_SKY, 600, mono=True, op=0.75)}
-    <line x1="560" y1="82" x2="590" y2="82" stroke="{C_TEXT}" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 7"/>
-    {_t(600, 88, "media mobile 4 sett.", 14, C_SKY, 500, op=0.7)}
-    {ylab}
-    <line x1="104" y1="{base}" x2="735" y2="{base}" stroke="{C_SKY}" stroke-opacity="0.4" stroke-width="2"/>
-    {"".join(bars)}
-    {"".join(xl)}
-    <path d="{mpts}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.3" stroke-width="12" stroke-linecap="round"/>
-    <path d="{mpts}" fill="none" stroke="{C_TEXT}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="1 9">
-        <animate attributeName="stroke-dashoffset" values="0;-20" dur="1.4s" repeatCount="indefinite"/>
-    </path>
-    {_chip(pts[-1][0], base - vals[-1] * k - 44, f"{vals[-1]} km", C_CYAN, 18, "middle")}
-    {_panel(800, 50, 340, 400)}
-    {_t(970, 92, "ZONE DI INTENSITÀ", 17, C_SKY, 600, "middle", mono=True, op=0.75)}
-    <circle cx="970" cy="235" r="140" fill="url(#glow)"/>
-    <circle cx="970" cy="235" r="105" fill="none" stroke="{C_DEEP}" stroke-width="40"/>
-    <circle cx="970" cy="235" r="130" fill="none" stroke="{C_SKY}" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="2 10">
-        <animateTransform attributeName="transform" type="rotate" from="0 970 235" to="360 970 235" dur="50s" repeatCount="indefinite"/>
-    </circle>
-    {"".join(donut)}
-    {_t(970, 244, N_SESSIONI, 56, C_TEXT, 700, "middle", mono=True)}
-    {_t(970, 278, "sessioni", 24, C_SKY, 500, "middle", op=0.9)}
-    {legend}
-    """
-    return _svg(body)
+    body = (f'<circle cx="{cx}" cy="{cy}" r="{R + 6}" fill="none" stroke="{LINE}"/>'
+            + rings + spokes
+            + f'<polygon points="{pstr(mean)}" fill="none" stroke="{MUTED}" stroke-width="1.4" stroke-dasharray="4 4"/>'
+            + poly + verts
+            + f'<circle cx="{cx}" cy="{cy}" r="3" fill="{INK}"/>'
+            + labels + legend
+            + f'<line x1="600" y1="120" x2="600" y2="450" stroke="{LINE}" stroke-dasharray="3 5"/>'
+            + tab)
+    return _svg(body, 2, "Profilo pre-seduta", "CONDIZIONE · CARICO · LAVORO · METEO — PRIMA DELLA CORSA")
 
 
 # ---------------------------------------------------------
-# KPI DASHBOARD — contagiri + smartwatch + indici
+# FIG.03 · STATISTICHE — calendario sedute + cumulata
+# ---------------------------------------------------------
+_START = _dt.date(2025, 11, 10)
+_CUTOFF = _dt.date(2026, 9, 24)
+_TEST0 = _dt.date(2026, 9, 30)
+_TEST_END = _dt.date(2026, 12, 10)
+_MESI = ["GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"]
+
+
+def _as_date(x):
+    if isinstance(x, _dt.datetime):
+        return x.date()
+    if isinstance(x, _dt.date):
+        return x
+    if hasattr(x, "to_pydatetime"):
+        return x.to_pydatetime().date()
+    return _dt.date.fromisoformat(str(x)[:10])
+
+
+def _default_dates():
+    """Date di riempimento (schematiche): 52 + 13 sedute nei periodi reali."""
+    r = random.Random(52)
+    pool = [_START + _dt.timedelta(d) for d in range(1, (_CUTOFF - _START).days)]
+    wts = [3 if d.weekday() in (1, 3, 6) else 1 for d in pool]
+    chosen = set()
+    while len(chosen) < N_TRAIN - 2:
+        chosen.add(r.choices(pool, wts)[0])
+    train = sorted(chosen | {_START, _CUTOFF})
+    pool2 = [_TEST0 + _dt.timedelta(d) for d in range(1, (_TEST_END - _TEST0).days)]
+    ch2 = set()
+    while len(ch2) < N_TEST_EXT - 1:
+        ch2.add(r.choice(pool2))
+    return train, sorted(ch2 | {_TEST0})
+
+
+def build_stats_svg(train_dates=None, test_dates=None):
+    """Passa le date reali (es. df['data']) per avere il calendario vero."""
+    if train_dates is None:
+        train, test = _default_dates()
+    else:
+        train = sorted(_as_date(d) for d in train_dates)
+        test = sorted(_as_date(d) for d in (test_dates or []))
+    alld = train + test
+    first = min(alld)
+    start = first - _dt.timedelta(first.weekday())
+    weeks = (max(alld) - start).days // 7 + 1
+    gx0, gy0 = 150, 150
+    step = min(16.0, 900 / weeks)
+    cell = step - 3
+    tset, eset = set(train), set(test)
+    order = {d: i for i, d in enumerate(alld)}
+
+    cells, months, prev_m = [], [], None
+    for wk in range(weeks):
+        x = gx0 + wk * step
+        monday = start + _dt.timedelta(7 * wk)
+        if monday.month != prev_m:
+            months.append(_t(f"{x:.1f}", gy0 - 12, _MESI[monday.month - 1], 9.5, MUTED, 600, ls=1.2))
+            months.append(f'<line x1="{x:.1f}" y1="{gy0 - 8}" x2="{x:.1f}" y2="{gy0 - 3}" stroke="{MUTED}" stroke-opacity="0.5"/>')
+            prev_m = monday.month
+        for dw in range(7):
+            day = monday + _dt.timedelta(dw)
+            y = gy0 + dw * step
+            if day in tset or day in eset:
+                c = ACC if day in tset else ACC2
+                cells.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="2" fill="{c}">'
+                             f'{_fade_in(0.3 + order[day] * 0.025, 0.25)}</rect>')
+            else:
+                cells.append(f'<rect x="{x + 0.5:.1f}" y="{y + 0.5:.1f}" width="{cell - 1:.1f}" height="{cell - 1:.1f}" '
+                             f'rx="2" fill="none" stroke="{LINE}"/>')
+    days = "".join(_t(gx0 - 12, f"{gy0 + i * step + cell - 2:.1f}", lab, 9, DIM, 600, "end")
+                   for i, lab in enumerate("LMMGVSD") if i in (0, 2, 4, 6))
+
+    def xd(d):
+        return gx0 + (d - start).days / 7 * step + cell / 2
+
+    cut = ""
+    if test:
+        xc = (xd(max(train)) + xd(min(test))) / 2
+        cut = (f'<line x1="{xc:.1f}" y1="{gy0 - 26}" x2="{xc:.1f}" y2="440" stroke="{MUTED}" stroke-dasharray="3 4" stroke-opacity="0.7"/>'
+               + _t(f"{xc - 6:.1f}", gy0 - 26, f"CUT-OFF {max(train):%d.%m}", 9, MUTED, 700, "end", ls=1.2))
+
+    # cumulata
+    total = len(alld)
+    by0, bh = 440, 130
+    k = bh / max(total, 1)
+
+    def step_path(dates, c0):
+        pts, c = [], c0
+        for d in dates:
+            x = xd(d)
+            pts.append((x, by0 - c * k))
+            c += 1
+            pts.append((x, by0 - c * k))
+        return pts, c
+
+    tp, ct = step_path(train, 0)
+    ep, ce = step_path(test, ct)
+    yt = "".join(f'<line x1="{gx0}" y1="{by0 - v * k:.1f}" x2="{gx0 + weeks * step:.1f}" y2="{by0 - v * k:.1f}" '
+                 f'stroke="{LINE}" stroke-dasharray="2 5"/>' + _t(gx0 - 12, f"{by0 - v * k + 3:.1f}", v, 9, DIM, 600, "end")
+                 for v in range(0, total + 1, 20))
+    cum = (yt + f'<line x1="{gx0}" y1="{by0}" x2="{gx0 + weeks * step:.1f}" y2="{by0}" stroke="{MUTED}" stroke-opacity="0.5"/>'
+           + f'<path d="{_poly(tp)} L{tp[-1][0]:.1f},{by0} L{tp[0][0]:.1f},{by0} Z" fill="url(#areaA)">{_fade_in(1.6, 1)}</path>'
+           + _draw(_poly(tp), ACC, 1.8, 2.0, 0.4)
+           + f'<circle cx="{tp[-1][0]:.1f}" cy="{tp[-1][1]:.1f}" r="3.5" fill="{ACC}" filter="url(#glow)"/>'
+           + _t(f"{tp[-1][0] - 8:.1f}", f"{tp[-1][1] - 10:.1f}", ct, 16, INK, 700, "end")
+           + _t(gx0, by0 - bh - 14, "SEDUTE CUMULATE", 9.5, MUTED, 700, ls=1.8))
+    if ep:
+        cum += (_draw(_poly([tp[-1]] + ep), ACC2, 1.8, 0.8, 2.4)
+                + f'<circle cx="{ep[-1][0]:.1f}" cy="{ep[-1][1]:.1f}" r="3.5" fill="{ACC2}" filter="url(#glow)"/>'
+                + _t(f"{ep[-1][0] + 10:.1f}", f"{ep[-1][1] + 5:.1f}", ce, 16, INK, 700))
+
+    legend = (f'<rect x="760" y="36" width="9" height="9" rx="2" fill="{ACC}"/>'
+              + _t(776, 44, f"TRAINING · VALIDAZIONE  {len(train)}", 10, INK, 600, ls=1.3)
+              + f'<rect x="990" y="36" width="9" height="9" rx="2" fill="{ACC2}"/>'
+              + _t(1006, 44, f"TEST ESTERNO  {len(test)}", 10, INK, 600, ls=1.3))
+    body = "".join(months) + days + "".join(cells) + cut + cum + legend
+    return _svg(body, 3, "Calendario delle sedute", "OGNI CELLA = UN GIORNO · NOV 2025 — DIC 2026")
+
+
+# ---------------------------------------------------------
+# FIG.04 · KPI — quattro strumenti per gli indici proprietari
 # ---------------------------------------------------------
 def _scene_kpi():
-    gx, gy, gr = 380, 330, 230
-    val = 0.824
-    ticks, nums = [], []
-    for i in range(41):
-        a = math.pi + math.pi * i / 40
-        major = i % 10 == 0
-        mid = i % 5 == 0
-        r1, r2 = 258, (284 if major else (276 if mid else 268))
-        ticks.append(f'<line x1="{gx + r1 * math.cos(a):.1f}" y1="{gy + r1 * math.sin(a):.1f}" '
-                     f'x2="{gx + r2 * math.cos(a):.1f}" y2="{gy + r2 * math.sin(a):.1f}" '
-                     f'stroke="{C_SKY}" stroke-opacity="{0.85 if major else (0.55 if mid else 0.3)}" '
-                     f'stroke-width="{3 if major else 2}" stroke-linecap="round"/>')
-        if major:
-            nums.append(_t(f"{gx + 308 * math.cos(a):.1f}", f"{gy + 308 * math.sin(a) + 6:.1f}",
-                           str(i * 5 // 2), 16, C_SKY, 600, "middle", mono=True, op=0.6))
-    na = math.pi + math.pi * val
-    tipx, tipy = gx + gr * math.cos(na), gy + gr * math.sin(na)
-    arc = f"M{gx - gr},{gy} A{gr},{gr} 0 0 1 {gx + gr},{gy}"
-    inner = f"M{gx - 190},{gy} A190,190 0 0 1 {gx + 190},{gy}"
-    ang = val * 180
-    wx, wy = 860, 250
-    rings = ""
-    for n, (r, p, c) in enumerate(((54, 82, C_CYAN), (39, 64, C_SKY), (24, 45, C_MAIN))):
-        rings += (f'<circle cx="{wx}" cy="{wy}" r="{r}" fill="none" stroke="{c}" stroke-opacity="0.2" stroke-width="11"/>'
-                  + _stroke_path_circle(wx, wy, r, p / 100, c, 11, 1.4, 0.4 + n * 0.25))
-    kpis = [("SMA", 0.41), ("ISLR", 0.58), ("IITR", 0.33), ("IDET", 0.27)]
-    kp = ""
-    for n, (name, v) in enumerate(kpis):
-        y = 140 + n * 72
-        kp += (_t(1012, y, name, 18, C_SKY, 600, mono=True, op=0.85)
-               + _t(1162, y, f"{v:.2f}", 22, C_TEXT, 700, "end", mono=True)
-               + f'<rect x="1012" y="{y + 12}" width="150" height="8" rx="4" fill="{C_DEEP}"/>'
-               + _grow_bar(1012, y + 20, 150, 8, "url(#lineG)", 0.4 + n * 0.2, 4).replace(
-                   f'height="8.0"', f'height="8"').replace('<rect ', '<rect ', 1)
-               )
-    # barre KPI orizzontali: la crescita e' sulla larghezza (non sull'altezza)
-    kp = ""
-    for n, (name, v) in enumerate(kpis):
-        y = 140 + n * 72
-        w = 150 * v
-        kp += (_t(1012, y, name, 18, C_SKY, 600, mono=True, op=0.85)
-               + _t(1162, y, f"{v:.2f}", 22, C_TEXT, 700, "end", mono=True)
-               + f'<rect x="1012" y="{y + 12}" width="150" height="8" rx="4" fill="{C_DEEP}"/>'
-               + f'<rect x="1012" y="{y + 12}" width="{w:.1f}" height="8" rx="4" fill="url(#lineG)">'
-               + _anim("width", 0, f"{w:.1f}", 0.9, 0.4 + n * 0.2) + '</rect>')
+    kpis = [("SMA", "STRESS MENTALE", "DELL'ALLENAMENTO", 0.42),
+            ("ISLR", "SFORZO LAVORATIVO", "RESIDUO", 0.58),
+            ("IITR", "IMPATTO TERMICO", "E RESISTENZA", 0.34),
+            ("IDET", "DEGRADAZIONE", "TERMICA", 0.27)]
+    out = []
+    for n, (name, d1, d2, v) in enumerate(kpis):
+        cx, cy, r = 168 + n * 288, 272, 96
 
-    body = f"""
-    <circle cx="{gx}" cy="{gy}" r="310" fill="url(#glow)"/>
-    {"".join(ticks)}
-    {"".join(nums)}
-    <path d="{arc}" fill="none" stroke="{C_DEEP}" stroke-width="34" stroke-linecap="round"/>
-    <path d="{arc}" fill="none" stroke="{C_NAVY}" stroke-width="30" stroke-linecap="round"/>
-    <path d="{inner}" fill="none" stroke="{C_SKY}" stroke-opacity="0.3" stroke-width="2" stroke-dasharray="2 9"/>
-    <path d="{arc}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.25" stroke-width="46" stroke-linecap="round"
-          pathLength="1" stroke-dasharray="{val} 1"/>
-    <path d="{arc}" fill="none" stroke="url(#lineG)" stroke-width="30" stroke-linecap="round" pathLength="1" stroke-dasharray="{val} 1">
-        <animate attributeName="stroke-dasharray" values="0 1;0 1;{val} 1" keyTimes="0;0.001;1" dur="1.8s" fill="freeze"
-                 calcMode="spline" keySplines="0 0 1 1;0.25 0.8 0.25 1"/>
-    </path>
-    {_dot(f"{tipx:.1f}", f"{tipy:.1f}", 9)}
-    {_ring_pulse(f"{tipx:.1f}", f"{tipy:.1f}", 9, 32)}
-    <g transform="rotate({ang:.1f} {gx} {gy})">
-        <line x1="{gx + 28}" y1="{gy}" x2="{gx - 186}" y2="{gy}" stroke="{C_TEXT}" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)"/>
-        <animateTransform attributeName="transform" type="rotate" values="0 {gx} {gy};0 {gx} {gy};{ang:.1f} {gx} {gy}"
-                          keyTimes="0;0.001;1" dur="1.8s" fill="freeze" calcMode="spline" keySplines="0 0 1 1;0.25 0.8 0.25 1"/>
-    </g>
-    <circle cx="{gx}" cy="{gy}" r="22" fill="url(#sphere)" stroke="{C_CYAN}" stroke-width="3"/>
-    {_t(gx, gy + 92, "82.4%", 74, C_TEXT, 700, "middle", mono=True)}
-    {_t(gx, gy + 132, "INDICE DI FORMA", 24, C_SKY, 600, "middle", op=0.9)}
-    {_chip(gx, gy + 148, "▲ +2.1 vs sett. scorsa", C_CYAN, 15, "middle")}
-    <path d="M630,300 C690,300 720,262 768,252" fill="none" stroke="{C_SKY}" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="2 7"/>
-    {_dot(630, 300, 6)}
-    <circle cx="{wx}" cy="{wy}" r="170" fill="url(#glow)"/>
-    <rect x="807" y="40" width="96" height="120" rx="20" fill="{C_NAVY}"/>
-    <rect x="807" y="340" width="96" height="120" rx="20" fill="{C_NAVY}"/>
-    <rect x="940" y="218" width="14" height="40" rx="6" fill="{C_MAIN}"/>
-    <g filter="url(#shadow)"><rect x="770" y="150" width="170" height="200" rx="50" fill="{C_DEEP}" stroke="{C_MAIN}" stroke-width="5"/></g>
-    <rect x="784" y="164" width="142" height="172" rx="38" fill="#08152B"/>
-    <path d="M790,196 Q855,158 920,196 L920,224 Q855,184 790,224 Z" fill="url(#glassHi)"/>
-    {_t(wx, 186, "07:42", 15, C_SKY, 600, "middle", mono=True, op=0.8)}
-    {rings}
-    {_t(wx, wy + 8, "82", 22, C_TEXT, 700, "middle", mono=True)}
-    {_t(wx, 330, "FC 152", 13, C_CYAN, 700, "middle", mono=True, op=0.85)}
-    {_panel(990, 70, 190, 360, 22)}
-    {_t(1012, 108, "INDICI RUNAI", 15, C_SKY, 600, mono=True, op=0.6)}
-    {kp}
-    """
-    return _svg(body)
+        def p(a, rr):
+            return cx + rr * math.cos(math.radians(a)), cy + rr * math.sin(math.radians(a))
 
-
-def _stroke_path_circle(cx, cy, r, frac, color, width, dur, delay):
-    """Anello di progresso animato che parte dall'alto, in senso orario."""
-    return (f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="{width}" '
-            f'stroke-linecap="round" pathLength="1" stroke-dasharray="{frac:.3f} 1" transform="rotate(-90 {cx} {cy})">'
-            f'<animate attributeName="stroke-dasharray" values="0 1;0 1;{frac:.3f} 1" keyTimes="0;{delay / (dur + delay):.4f};1" '
-            f'dur="{dur + delay:.2f}s" fill="freeze" calcMode="spline" keySplines="0 0 1 1;0.25 0.8 0.25 1"/></circle>')
+        a0, a1 = 135, 405
+        s, e = p(a0, r), p(a1, r)
+        arc = f"M{s[0]:.1f},{s[1]:.1f} A{r},{r} 0 1 1 {e[0]:.1f},{e[1]:.1f}"
+        ticks = ""
+        for i in range(28):
+            a = a0 + i * 10
+            major = i % 3 == 0
+            q1, q2 = p(a, r + 9), p(a, r + (19 if major else 14))
+            ticks += (f'<line x1="{q1[0]:.1f}" y1="{q1[1]:.1f}" x2="{q2[0]:.1f}" y2="{q2[1]:.1f}" '
+                      f'stroke="{MUTED if major else DIM}" stroke-width="{1.4 if major else 1}"/>')
+        target = a0 + 270 * v
+        delay = 0.3 + n * 0.2
+        lo, hi_ = p(a0, r + 32), p(a1, r + 32)
+        out.append(
+            ticks
+            + f'<path d="{arc}" fill="none" stroke="{LINE}" stroke-width="6" stroke-linecap="round"/>'
+            + f'<path d="{arc}" fill="none" stroke="{ACC}" stroke-width="6" stroke-linecap="round" pathLength="1" '
+              f'stroke-dasharray="{v:.3f} 1">{_anim("stroke-dasharray", "0 1", f"{v:.3f} 1", 1.4, delay)}</path>'
+            + f'<circle cx="{cx}" cy="{cy}" r="{r - 26}" fill="none" stroke="{LINE}" stroke-dasharray="2 5"/>'
+            + f'<g transform="rotate({target:.1f} {cx} {cy})">'
+              f'<line x1="{cx - 10}" y1="{cy}" x2="{cx + r - 16}" y2="{cy}" stroke="{INK}" stroke-width="2" stroke-linecap="round"/>'
+              f'<animateTransform attributeName="transform" type="rotate" '
+              f'values="{a0} {cx} {cy};{a0} {cx} {cy};{target:.1f} {cx} {cy}" keyTimes="0;{delay / (1.4 + delay):.3f};1" '
+              f'dur="{1.4 + delay:.2f}s" calcMode="spline" keySplines="0 0 1 1;0.3 0.7 0.2 1" fill="freeze"/></g>'
+            + f'<circle cx="{cx}" cy="{cy}" r="7" fill="{PANEL}" stroke="{INK}" stroke-width="1.6"/>'
+            + f'<circle cx="{cx}" cy="{cy}" r="2.5" fill="{ACC}"/>'
+            + _t(f"{lo[0]:.1f}", f"{lo[1] + 4:.1f}", "MIN", 8.5, DIM, 700, "middle", ls=1)
+            + _t(f"{hi_[0]:.1f}", f"{hi_[1] + 4:.1f}", "MAX", 8.5, DIM, 700, "middle", ls=1)
+            + _t(cx, cy + 56, name, 26, INK, 700, "middle", ls=2)
+            + _t(cx, cy + r + 52, d1, 9.5, MUTED, 600, "middle", ls=1.6)
+            + _t(cx, cy + r + 67, d2, 9.5, MUTED, 600, "middle", ls=1.6)
+            + _t(cx, 150, f"K{n + 1}", 9.5, ACC, 700, "middle", ls=2)
+        )
+        if n < 3:
+            out.append(f'<line x1="{cx + 144}" y1="160" x2="{cx + 144}" y2="440" stroke="{LINE}" stroke-dasharray="3 5"/>')
+    return _svg("".join(out), 4, "Indici RUNAI", "KPI PROPRIETARI · CALCOLATI SUL DATASET PERSONALE")
 
 
 # ---------------------------------------------------------
-# ML / PREVISIONE — rete neurale che alimenta la proiezione
+# FIG.05 · ML — Random Forest + split temporale
 # ---------------------------------------------------------
 def _scene_ml():
-    layers = [(150, [90, 170, 250, 330, 410]), (255, [125, 205, 295, 375]),
-              (355, [125, 205, 295, 375]), (450, [250])]
-    feats = ["km 7gg", "sonno", "stress", "temp", "HRV"]
-    lines, nodes = [], []
-    for li in range(len(layers) - 1):
-        for j, ya in enumerate(layers[li][1]):
-            for k, yb in enumerate(layers[li + 1][1]):
-                hi = (j + k + li) % 4 == 0
-                lines.append(f'<line x1="{layers[li][0]}" y1="{ya}" x2="{layers[li + 1][0]}" y2="{yb}" '
-                             f'stroke="{C_SKY}" stroke-opacity="{0.6 if hi else 0.14}" stroke-width="{2 if hi else 1.3}"/>')
-    # segnali che scorrono lungo alcune connessioni
-    rnd = random.Random(11)
-    pulses = []
-    for n in range(12):
-        li = rnd.randrange(0, 3)
-        ya = rnd.choice(layers[li][1])
-        yb = rnd.choice(layers[li + 1][1])
-        xa, xb = layers[li][0], layers[li + 1][0]
-        pulses.append(f'<circle cx="{xa}" cy="{ya}" r="3.6" fill="{C_CYAN}" filter="url(#softGlow)">'
-                      f'<animateMotion dur="{rnd.uniform(1.0, 1.8):.2f}s" begin="{rnd.uniform(0, 2):.2f}s" '
-                      f'repeatCount="indefinite" path="M0,0 L{xb - xa},{yb - ya}"/></circle>')
-    for li, (x, ys) in enumerate(layers):
-        for j, y in enumerate(ys):
-            if li == len(layers) - 1:
-                nodes.append(f'<circle cx="{x}" cy="{y}" r="36" fill="url(#glow)"/>'
-                             f'<circle cx="{x}" cy="{y}" r="20" fill="{C_CYAN}" filter="url(#softGlow)"/>'
-                             + _ring_pulse(x, y, 20, 40))
-            else:
-                on = (j + li) % 3 == 0
-                nodes.append(f'<circle cx="{x}" cy="{y}" r="13" fill="{C_CYAN if on else "url(#sphere)"}" '
-                             f'stroke="{C_MAIN}" stroke-width="3"/>')
-    flab = "".join(_t(124, y + 6, f, 16, C_SKY, 600, "end", mono=True, op=0.7)
-                   for f, y in zip(feats, layers[0][1]))
-    tlab = (_t(150, 456, "INPUT", 13, C_SKY, 600, "middle", mono=True, op=0.5)
-            + _t(305, 456, "HIDDEN", 13, C_SKY, 600, "middle", mono=True, op=0.5)
-            + _t(450, 456, "OUTPUT", 13, C_SKY, 600, "middle", mono=True, op=0.5))
-
-    # storico (indice rischio 0-100) e previsione con cono di incertezza
-    hist_v = [38, 41, 40, 47, 52, 55, 61, 66, 72, 68, 64, 60, 57]
-    yv = lambda v: 410 - 3 * v
-    hist = [(560 + i * 21.67, yv(v)) for i, v in enumerate(hist_v)]
-    hline = _smooth(hist)
-    harea = hline + " L820,410 L560,410 Z"
-    fc_v = [57, 53, 49, 46, 44, 43]
-    fx = [820, 878, 936, 994, 1052, 1110]
-    sp = [0, 4, 7, 10, 12, 14]
-    fc = [(x, yv(v)) for x, v in zip(fx, fc_v)]
-    up = [(x, yv(v + s)) for x, v, s in zip(fx, fc_v, sp)]
-    lo = [(x, yv(v - s)) for x, v, s in zip(fx, fc_v, sp)][::-1]
-    cone = _smooth(up) + _smooth(lo, move="L") + " Z"
-    xt = "".join(_t(x, 432, lab, 15, C_SKY, 600, "middle", mono=True, op=0.55)
-                 for x, lab in ((560, "-12g"), (690, "-6g"), (820, "oggi"), (965, "+3g"), (1110, "+6g")))
-
-    body = f"""
-    {"".join(lines)}
-    {"".join(pulses)}
-    {"".join(nodes)}
-    {flab}
-    {tlab}
-    <path d="M470,250 L520,250" stroke="url(#lineG)" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round">
-        <animate attributeName="stroke-dashoffset" values="0;-20" dur="1.2s" repeatCount="indefinite"/>
-    </path>
-    {_panel(520, 50, 640, 400)}
-    {_t(548, 88, "RISCHIO OVERLOAD", 18, C_SKY, 600, mono=True, op=0.75)}
-    {_chip(1135, 68, "▼ IN CALO", C_CYAN, 16, "end")}
-    {_grid(560, 110, 1120, 410, 50, 0.07)}
-    <line x1="560" y1="{yv(65)}" x2="1120" y2="{yv(65)}" stroke="{C_SKY}" stroke-opacity="0.5" stroke-width="2" stroke-dasharray="8 8"/>
-    {_t(1118, yv(65) - 8, "SOGLIA", 15, C_SKY, 600, "end", mono=True, op=0.8)}
-    <path d="{harea}" fill="url(#areaG)"/>
-    {_stroke_path(hline, "url(#lineG)", 4.5, 1.6, 0.2)}
-    <line x1="820" y1="108" x2="820" y2="410" stroke="{C_TEXT}" stroke-opacity="0.4" stroke-width="2" stroke-dasharray="3 8"/>
-    {_chip(820, 100, "OGGI", C_TEXT, 14, "middle")}
-    <path d="{cone}" fill="{C_MAIN}" fill-opacity="0.22">
-        <animate attributeName="fill-opacity" values="0.15;0.3;0.15" dur="3s" repeatCount="indefinite"/>
-    </path>
-    <path d="{_smooth(fc)}" fill="none" stroke="url(#lineG)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="2 12">
-        <animate attributeName="stroke-dashoffset" values="0;-28" dur="1.6s" repeatCount="indefinite"/>
-    </path>
-    {_dot(820, yv(57), 8)}
-    {_ring_pulse(820, yv(57), 8, 28)}
-    {xt}
-    """
-    return _svg(body)
-
-
-# ---------------------------------------------------------
-# PIANO ALLENAMENTO — la montagna delle fasi, dalla base al picco
-# ---------------------------------------------------------
-def _ridge(pts, fill, op, bottom=500):
-    d = _smooth(pts) + f" L{pts[-1][0]},{bottom} L{pts[0][0]},{bottom} Z"
-    return f'<path d="{d}" fill="{fill}" fill-opacity="{op}"/>'
-
-
-def _pines(xs, base, h=46):
     out = []
-    for i, x in enumerate(xs):
-        s = h * (0.8 + 0.4 * ((i * 37) % 10) / 10)
-        out.append(f'<polygon points="{x},{base - s:.0f} {x - s * 0.30:.0f},{base - s * 0.45:.0f} {x + s * 0.30:.0f},{base - s * 0.45:.0f}"/>'
-                   f'<polygon points="{x},{base - s * 0.72:.0f} {x - s * 0.38:.0f},{base - s * 0.12:.0f} {x + s * 0.38:.0f},{base - s * 0.12:.0f}"/>')
-    return f'<g fill="{C_DEEP}" fill-opacity="0.92" stroke="{C_MAIN}" stroke-opacity="0.25" stroke-width="1">{"".join(out)}</g>'
+    # feature
+    fy = [138 + i * 31 for i in range(len(FEATURES))]
+    px = 222
+    trees_c = [172, 286, 400]
+    rx = 300
+    rnd = random.Random(11)
+    for f, y in zip(FEATURES, fy):
+        out.append(_t(px - 14, y + 4, f, 11.5, INK, 500, "end"))
+        for tc in trees_c:
+            out.append(f'<path d="M{px},{y} C{px + 40},{y} {rx - 40},{tc} {rx},{tc}" fill="none" stroke="{LINE}"/>')
+    for k in range(9):
+        y = rnd.choice(fy)
+        tc = rnd.choice(trees_c)
+        pth = f"M0,0 C40,0 {rx - 40 - px},{tc - y} {rx - px},{tc - y}"
+        out.append(f'<g transform="translate({px},{y})"><circle r="2.6" fill="{ACC}" filter="url(#glow)">'
+                   f'<animateMotion dur="{rnd.uniform(1.2, 2.0):.2f}s" begin="{rnd.uniform(0, 2.5):.2f}s" '
+                   f'repeatCount="indefinite" path="{pth}"/></circle></g>')
+    for y in fy:
+        out.append(f'<circle cx="{px}" cy="{y}" r="3.5" fill="{PANEL}" stroke="{MUTED}" stroke-width="1.4"/>')
+    out.append(_t(px - 14, 116, "FEATURE PRE-SEDUTA", 9.5, MUTED, 700, "end", ls=1.6))
+    out.append(_t(rx - 6, 116, "RANDOM FOREST · N ALBERI", 9.5, MUTED, 700, ls=1.6))
 
+    # alberi
+    agg = (520, 286)
+    for ti, tc in enumerate(trees_c):
+        root = (rx, tc)
+        kids = [(rx + 58, tc - 28), (rx + 58, tc + 28)]
+        leaves = [(rx + 116, tc - 42), (rx + 116, tc - 14), (rx + 116, tc + 14), (rx + 116, tc + 42)]
+        hk = ti % 2
+        hl = [1, 2, 0][ti]
+        hl = hk * 2 + (hl % 2)
+        edges = [(root, kids[0]), (root, kids[1]), (kids[0], leaves[0]), (kids[0], leaves[1]),
+                 (kids[1], leaves[2]), (kids[1], leaves[3])]
+        for a, b in edges:
+            out.append(f'<path d="M{a[0]},{a[1]} L{b[0] - 18},{b[1]} L{b[0]},{b[1]}" fill="none" stroke="{MUTED}" stroke-opacity="0.6"/>')
+        hp = f"M{root[0]},{root[1]} L{kids[hk][0] - 18},{kids[hk][1]} L{kids[hk][0]},{kids[hk][1]} L{leaves[hl][0] - 18},{leaves[hl][1]} L{leaves[hl][0]},{leaves[hl][1]}"
+        out.append(_draw(hp, ACC, 2, 1.0, 0.6 + ti * 0.3))
+        for nd in [root] + kids:
+            out.append(f'<rect x="{nd[0] - 4}" y="{nd[1] - 4}" width="8" height="8" fill="{PANEL}" stroke="{INK}" stroke-width="1.4"/>')
+        for li, lf in enumerate(leaves):
+            on = li == hl
+            out.append(f'<rect x="{lf[0] - 3.5}" y="{lf[1] - 3.5}" width="7" height="7" '
+                       f'fill="{ACC if on else PANEL}" stroke="{ACC if on else MUTED}" stroke-width="1.3"/>')
+        lf = leaves[hl]
+        out.append(_draw(f"M{lf[0] + 4},{lf[1]} C{lf[0] + 50},{lf[1]} {agg[0] - 60},{agg[1]} {agg[0] - 22},{agg[1]}",
+                         ACC, 1.4, 0.7, 1.6 + ti * 0.3, op=0.8))
+    out.append(_t(rx + 58, 452, "⋮", 16, DIM, 700, "middle"))
+    out.append(f'<circle cx="{agg[0]}" cy="{agg[1]}" r="20" fill="{PANEL}" stroke="{ACC}" stroke-width="1.6"/>'
+               + _t(agg[0], agg[1] + 5, "μ", 16, INK, 600, "middle", mono=False)
+               + _t(agg[0], agg[1] + 40, "MEDIA", 9, MUTED, 700, "middle", ls=1.5)
+               + f'<line x1="{agg[0] + 20}" y1="{agg[1]}" x2="{agg[0] + 50}" y2="{agg[1]}" stroke="{ACC}" stroke-width="1.4"/>'
+               + f'<path d="M{agg[0] + 46},{agg[1] - 4} L{agg[0] + 52},{agg[1]} L{agg[0] + 46},{agg[1] + 4}" fill="none" stroke="{ACC}" stroke-width="1.4"/>'
+               + f'<rect x="{agg[0] + 56}" y="{agg[1] - 26}" width="92" height="52" fill="{PANEL}" stroke="{INK}" stroke-width="1.4"/>'
+               + _t(agg[0] + 102, agg[1] - 4, "PASSO", 12, INK, 700, "middle", ls=1.5)
+               + _t(agg[0] + 102, agg[1] + 13, "PREVISTO · s/km", 8.5, MUTED, 600, "middle", ls=0.8))
 
-def _scene_plan():
-    far = [(0, 330), (120, 270), (210, 310), (330, 220), (450, 300), (560, 250), (700, 330),
-           (820, 280), (940, 200), (1060, 290), (1200, 240)]
-    mid = [(0, 400), (140, 340), (260, 380), (400, 290), (520, 370), (640, 330), (780, 400),
-           (900, 330), (1020, 370), (1200, 310)]
-    trail = [(600, 495), (540, 440), (640, 400), (570, 350), (670, 310), (620, 260),
-             (700, 230), (668, 190), (700, 125)]
-    td = _smooth(trail)
-    rel = _smooth([(x - trail[0][0], y - trail[0][1]) for x, y in trail])
-    rnd = random.Random(5)
-    stars = "".join(
-        f'<circle cx="{x}" cy="{y}" r="{r}" fill="{C_TEXT}" fill-opacity="{o}">'
-        f'<animate attributeName="fill-opacity" values="{o};{o * 0.3:.2f};{o}" dur="{rnd.uniform(2, 5):.1f}s" '
-        f'begin="{rnd.uniform(0, 3):.1f}s" repeatCount="indefinite"/></circle>'
-        for x, y, r, o in [(120, 70, 2, .7), (230, 120, 1.6, .5), (330, 50, 2.2, .8), (450, 95, 1.5, .5),
-                           (560, 40, 2, .6), (880, 60, 1.8, .6), (1100, 170, 2, .5), (60, 170, 1.5, .5),
-                           (800, 130, 1.6, .5), (1150, 60, 2.2, .7), (180, 30, 1.4, .5), (980, 28, 1.6, .6)])
-    phases = [(400, "BASE", "sett. 1-6", trail[2]), (310, "BUILD", "sett. 7-12", trail[4]),
-              (230, "PICCO", "sett. 13-16", trail[6])]
-    pills = ""
-    for y, name, rng_, (px, py) in phases:
-        pills += (f'<g filter="url(#shadow)"><rect x="60" y="{y - 28}" width="156" height="56" rx="24" fill="{C_DEEP}" fill-opacity="0.9"/></g>'
-                  f'<rect x="60" y="{y - 28}" width="156" height="56" rx="24" fill="url(#glassHi)"/>'
-                  f'<rect x="60" y="{y - 28}" width="156" height="56" rx="24" fill="none" stroke="url(#edgeG)" stroke-width="2"/>'
-                  + _t(138, y + 2, name, 22, C_TEXT, 700, "middle")
-                  + _t(138, y + 20, rng_, 13, C_SKY, 600, "middle", mono=True, op=0.75)
-                  + f'<path d="M218,{y} L{px - 14},{py}" stroke="{C_SKY}" stroke-opacity="0.5" stroke-width="1.5" stroke-dasharray="2 7"/>'
-                  + f'<circle cx="{px}" cy="{py}" r="9" fill="{C_DEEP}" stroke="{C_CYAN}" stroke-width="4"/>')
-    body = f"""
-    <ellipse cx="640" cy="120" rx="520" ry="110" fill="{C_MAIN}" fill-opacity="0.07" filter="url(#blur8)"/>
-    {stars}
-    <circle cx="1000" cy="105" r="95" fill="url(#glow)"/>
-    <circle cx="1000" cy="105" r="30" fill="{C_TEXT}" fill-opacity="0.92"/>
-    <circle cx="990" cy="98" r="6" fill="{C_SKY}" fill-opacity="0.35"/><circle cx="1010" cy="116" r="4" fill="{C_SKY}" fill-opacity="0.3"/>
-    {_ridge(far, C_NAVY, 0.6)}
-    <path d="{_smooth(far)}" fill="none" stroke="{C_SKY}" stroke-opacity="0.18" stroke-width="2"/>
-    {_ridge(mid, C_BLUE, 0.7)}
-    <path d="{_smooth(mid)}" fill="none" stroke="{C_SKY}" stroke-opacity="0.25" stroke-width="2"/>
-    <g filter="url(#shadow)"><polygon points="330,500 560,260 640,200 700,110 760,190 830,250 1000,500" fill="url(#peakG)"/></g>
-    <polygon points="330,500 560,260 640,200 700,110 760,190 830,250 1000,500" fill="none" stroke="{C_SKY}" stroke-opacity="0.35" stroke-width="2" stroke-linejoin="round"/>
-    <polygon points="700,110 760,190 830,250 1000,500 740,500 720,300" fill="{C_DEEP}" fill-opacity="0.4"/>
-    <g fill="none" stroke="{C_SKY}" stroke-opacity="0.2" stroke-width="1.5" stroke-linejoin="round">
-        <polyline points="700,110 668,190 640,300 600,430"/><polyline points="700,110 735,220 770,330 800,430"/>
-        <polyline points="640,200 668,190 700,230 735,220 760,190"/>
-    </g>
-    <polygon points="700,110 668,158 690,150 710,164 728,148" fill="{C_TEXT}" fill-opacity="0.85" stroke-linejoin="round"/>
-    {_stroke_path(td, "url(#lineG)", 5, 2.2, 0.2)}
-    <path d="{td}" fill="none" stroke="{C_TEXT}" stroke-width="2" stroke-dasharray="2 14" stroke-linecap="round">
-        <animate attributeName="stroke-dashoffset" values="0;-32" dur="1.8s" repeatCount="indefinite"/>
-    </path>
-    <circle cx="{trail[0][0]}" cy="{trail[0][1]}" r="8" fill="{C_CYAN}" filter="url(#softGlow)">
-        <animateMotion dur="9s" begin="2.4s" repeatCount="indefinite" path="{rel}"/>
-    </circle>
-    <g filter="url(#blur8)" fill="{C_SKY}" fill-opacity="0.13">
-        <ellipse cx="300" cy="430" rx="280" ry="22"><animateTransform attributeName="transform" type="translate" values="0 0;40 0;0 0" dur="14s" repeatCount="indefinite"/></ellipse>
-        <ellipse cx="900" cy="445" rx="300" ry="20"><animateTransform attributeName="transform" type="translate" values="0 0;-40 0;0 0" dur="17s" repeatCount="indefinite"/></ellipse>
-    </g>
-    {_pines(list(range(18, 330, 27)), 506, 52)}
-    {_pines(list(range(930, 1200, 27)), 506, 52)}
-    {pills}
-    <line x1="700" y1="125" x2="700" y2="52" stroke="{C_SKY}" stroke-width="4" stroke-linecap="round"/>
-    <path d="M700,52 L700,84 L758,68 Z" fill="{C_CYAN}" filter="url(#softGlow)">
-        <animate attributeName="d" values="M700,52 L700,84 L758,68 Z;M700,52 L700,84 L752,72 Z;M700,52 L700,84 L758,68 Z" dur="1.6s" repeatCount="indefinite"/>
-    </path>
-    {_t(772, 74, "GARA", 20, C_CYAN, 700, mono=True)}
-    {_t(772, 94, "sett. 16", 13, C_SKY, 600, mono=True, op=0.75)}
-    """
-    return _svg(body)
+    # pannello destro: split temporale, augmentation, confronto
+    X0 = 720
+    out.append(f'<line x1="{X0 - 30}" y1="120" x2="{X0 - 30}" y2="450" stroke="{LINE}" stroke-dasharray="3 5"/>')
+    out.append(_t(X0, 132, "SPLIT TEMPORALE", 10, MUTED, 700, ls=1.8))
+    stp = 6.4
+    n_tr = N_TRAIN - N_TEST_SPLIT
+    for i in range(N_TRAIN):
+        x = X0 + i * stp
+        test = i >= n_tr
+        out.append(f'<line x1="{x:.1f}" y1="{168 if test else 172}" x2="{x:.1f}" y2="194" '
+                   f'stroke="{ACC if test else INK}" stroke-opacity="{1 if test else 0.55}" stroke-width="2.2">'
+                   f'{_fade_in(0.2 + i * 0.02, 0.2)}</line>')
+    ex0 = X0 + N_TRAIN * stp + 22
+    for i in range(N_TEST_EXT):
+        x = ex0 + i * stp
+        out.append(f'<line x1="{x:.1f}" y1="168" x2="{x:.1f}" y2="194" stroke="{ACC2}" stroke-width="2.2">'
+                   f'{_fade_in(1.3 + i * 0.03, 0.2)}</line>')
+
+    def bracket(xa, xb, lab, c):
+        return (f'<path d="M{xa:.1f},202 L{xa:.1f},208 L{xb:.1f},208 L{xb:.1f},202" fill="none" stroke="{c}" stroke-opacity="0.8"/>'
+                + _t(f"{(xa + xb) / 2:.1f}", 224, lab, 9, c, 700, "middle", ls=1.2))
+    out.append(bracket(X0, X0 + (n_tr - 1) * stp, f"TRAIN · {n_tr}", MUTED))
+    out.append(bracket(X0 + n_tr * stp, X0 + (N_TRAIN - 1) * stp, f"TEST · {N_TEST_SPLIT}", ACC))
+    out.append(bracket(ex0, ex0 + (N_TEST_EXT - 1) * stp, f"ESTERNO · {N_TEST_EXT}", ACC2))
+    out.append(f'<path d="M{X0},242 L{ex0 + N_TEST_EXT * stp:.1f},242" stroke="{MUTED}" stroke-opacity="0.5"/>'
+               f'<path d="M{ex0 + N_TEST_EXT * stp - 6:.1f},238 L{ex0 + N_TEST_EXT * stp:.1f},242 L{ex0 + N_TEST_EXT * stp - 6:.1f},246" fill="none" stroke="{MUTED}" stroke-opacity="0.6"/>'
+               + _t(X0, 258, "TEMPO →  nessun dato futuro nel training", 9, DIM, 600, ls=0.8))
+
+    out.append(_t(X0, 300, "AUGMENTATION", 10, MUTED, 700, ls=1.8))
+    out.append(_t(X0, 322, "jitter gaussiano multivariato", 12, INK, 500))
+    out.append(_t(X0, 340, "σ_rel = 0.03 · solo training", 11, MUTED, 500))
+    r2 = random.Random(3)
+    for i in range(9):
+        bx, by = X0 + 260 + (i % 5) * 34, 316 + (i // 5) * 26
+        for _ in range(7):
+            out.append(f'<circle cx="{bx + r2.gauss(0, 4):.1f}" cy="{by + r2.gauss(0, 4):.1f}" r="1.6" fill="{ACC}" fill-opacity="0.45"/>')
+        out.append(f'<circle cx="{bx}" cy="{by}" r="2.6" fill="{INK}"/>')
+
+    out.append(_t(X0, 392, "CONFRONTO", 10, MUTED, 700, ls=1.8))
+    out.append(f'<rect x="{X0}" y="404" width="150" height="30" fill="none" stroke="{MUTED}"/>'
+               + _t(X0 + 75, 423, "MODELLO BASE", 10, INK, 600, "middle", ls=1.2)
+               + _t(X0 + 182, 424, "vs", 11, DIM, 600, "middle")
+               + f'<rect x="{X0 + 214}" y="404" width="226" height="30" fill="none" stroke="{ACC}"/>'
+               + _t(X0 + 327, 423, "MODELLO CONTESTUALE", 10, ACC, 700, "middle", ls=1.2))
+    return _svg("".join(out), 5, "Stima del passo pre-seduta", "RANDOM FOREST · VALIDAZIONE SU SPLIT TEMPORALE")
 
 
 # ---------------------------------------------------------
-# COMPUTER VISION — scheletro biomeccanico con scia di movimento
+# FIG.06 · PIANO — periodizzazione a blocchi
+# ---------------------------------------------------------
+def _scene_plan():
+    load = [42, 48, 54, 38, 50, 56, 62, 44, 58, 64, 70, 50, 68, 74, 52, 34]
+    inten = [8, 9, 10, 7, 11, 12, 14, 9, 15, 17, 19, 12, 20, 22, 16, 12]
+    x0, x1, base, top = 130, 1090, 420, 150
+    st_ = (x1 - x0) / 16
+    k = (base - top) / 80
+    out = []
+    for v in (0, 20, 40, 60, 80):
+        y = base - v * k
+        out.append(f'<line x1="{x0}" y1="{y:.1f}" x2="{x1}" y2="{y:.1f}" stroke="{LINE}" '
+                   f'{_DASH if v else ""}/>')
+    tops = []
+    for i, v in enumerate(load):
+        x = x0 + i * st_ + st_ / 2
+        h = v * k
+        unload = (i % 4 == 3) or i == 15
+        delay = 0.2 + i * 0.06
+        out.append(f'<rect x="{x - 13:.1f}" y="{base - h:.1f}" width="26" height="{h:.1f}" fill="#141B23" stroke="{LINE}">'
+                   f'{_anim("height", 0, round(h, 1), 0.8, delay)}{_anim("y", base, round(base - h, 1), 0.8, delay)}</rect>')
+        out.append(f'<line x1="{x - 13:.1f}" y1="{base - h:.1f}" x2="{x + 13:.1f}" y2="{base - h:.1f}" '
+                   f'stroke="{MUTED if unload else ACC}" stroke-width="2.5">'
+                   f'{_anim("y1", base, round(base - h, 1), 0.8, delay)}{_anim("y2", base, round(base - h, 1), 0.8, delay)}</line>')
+        out.append(_t(f"{x:.1f}", base + 18, f"S{i + 1}", 9, DIM, 600, "middle"))
+        tops.append((x, base - h))
+    out.append(_draw(_smooth(tops), INK, 1.3, 1.8, 1.2, op=0.6))
+    ip = [(x0 + i * st_ + st_ / 2, base - v * k * 2.6) for i, v in enumerate(inten)]
+    out.append(f'<path d="{_smooth(ip)}" fill="none" stroke="{ACC2}" stroke-width="1.6" stroke-dasharray="5 5">{_fade_in(1.6, 1)}</path>')
+
+    phases = [(0, 6, "BASE"), (6, 12, "SVILUPPO"), (12, 14, "PICCO"), (14, 16, "TAPER")]
+    for a, b, lab in phases:
+        xa, xb = x0 + a * st_ + 4, x0 + b * st_ - 4
+        out.append(f'<path d="M{xa:.1f},132 L{xa:.1f},126 L{xb:.1f},126 L{xb:.1f},132" fill="none" stroke="{MUTED}" stroke-opacity="0.7"/>'
+                   + _t(f"{(xa + xb) / 2:.1f}", 118, lab, 10, INK if lab != "PICCO" else ACC, 700, "middle", ls=2))
+    gx = x1 + 34
+    out.append(f'<line x1="{gx}" y1="110" x2="{gx}" y2="{base}" stroke="{ACC}" stroke-width="1.4"/>'
+               f'<path d="M{gx},110 L{gx + 26},118 L{gx},126 Z" fill="{ACC}"/>'
+               + _t(gx, base + 18, "GARA", 9.5, ACC, 700, "middle", ls=1.5))
+    out.append(f'<g transform="translate(92,{(base + top) / 2:.0f}) rotate(-90)">{_t(0, 0, "CARICO · U.A.", 9.5, MUTED, 700, "middle", ls=1.8)}</g>')
+    out.append(f'<rect x="760" y="36" width="20" height="3" fill="{ACC}"/>' + _t(788, 42, "VOLUME SETTIMANALE", 10, INK, 600, ls=1.3)
+               + f'<line x1="960" y1="38" x2="980" y2="38" stroke="{ACC2}" stroke-width="1.6" stroke-dasharray="5 4"/>'
+               + _t(988, 42, "QUOTA INTENSITÀ", 10, INK, 600, ls=1.3))
+    return _svg("".join(out), 6, "Periodizzazione", "BLOCCHI 3:1 · CARICO E INTENSITÀ VERSO LA GARA")
+
+
+# ---------------------------------------------------------
+# FIG.07 · BIOMECCANICA — pose tracking + canali del ciclo
 # ---------------------------------------------------------
 def _scene_cv():
     J = dict(head=(448, 92), neck=(436, 132), sh=(432, 150), hip=(398, 268),
@@ -871,99 +757,97 @@ def _scene_cv():
     chains = [("neck", "sh", "hip"), ("sh", "elF", "wrF"), ("sh", "elB", "wrB"),
               ("hip", "knF", "anF", "toF"), ("hip", "knB", "anB", "toB")]
 
-    def skeleton():
-        s = f'<line x1="{J["head"][0]}" y1="{J["head"][1]}" x2="{J["neck"][0]}" y2="{J["neck"][1]}"/>'
+    def bones(color, width, op=1.0, accent_leg=False):
+        s = f'<line x1="{J["head"][0]}" y1="{J["head"][1] + 16}" x2="{J["neck"][0]}" y2="{J["neck"][1]}"/>'
         for ch in chains:
             pts = " ".join(f"{J[k][0]},{J[k][1]}" for k in ch)
-            s += f'<polyline points="{pts}" fill="none"/>'
-        return s
+            c = ACC if (accent_leg and ch[1] == "knF") else color
+            s += f'<polyline points="{pts}" fill="none" stroke="{c}"/>'
+        return (f'<g stroke="{color}" stroke-width="{width}" stroke-opacity="{op}" stroke-linecap="round" '
+                f'stroke-linejoin="round">{s}<circle cx="{J["head"][0]}" cy="{J["head"][1]}" r="16" fill="none"/></g>')
 
-    def joint_dots():
-        out = (f'<circle cx="{J["head"][0]}" cy="{J["head"][1]}" r="22" fill="{C_DEEP}" stroke="{C_CYAN}" stroke-width="4"/>')
-        for k, (x, y) in J.items():
-            if k != "head":
-                out += f'<circle cx="{x}" cy="{y}" r="8" fill="{C_DEEP}" stroke="{C_CYAN}" stroke-width="3.5"/>'
-        for n, k in enumerate(("hip", "knF", "anF", "sh")):
-            out += _ring_pulse(J[k][0], J[k][1], 8, 24, C_CYAN, 2.4, n * 0.5)
-        return out
+    def angle_arc(c, a, b, rr, lab, delay):
+        v1, v2 = (a[0] - c[0], a[1] - c[1]), (b[0] - c[0], b[1] - c[1])
+        n1, n2 = math.hypot(*v1), math.hypot(*v2)
+        p1 = (c[0] + rr * v1[0] / n1, c[1] + rr * v1[1] / n1)
+        p2 = (c[0] + rr * v2[0] / n2, c[1] + rr * v2[1] / n2)
+        cross = v1[0] * v2[1] - v1[1] * v2[0]
+        sweep = 1 if cross > 0 else 0
+        mid = ((v1[0] / n1 + v2[0] / n2), (v1[1] / n1 + v2[1] / n2))
+        ml = math.hypot(*mid) or 1
+        lx, ly = c[0] + (rr + 18) * mid[0] / ml, c[1] + (rr + 18) * mid[1] / ml
+        return (f'<path d="M{c[0]},{c[1]} L{p1[0]:.1f},{p1[1]:.1f} A{rr},{rr} 0 0 {sweep} {p2[0]:.1f},{p2[1]:.1f} Z" '
+                f'fill="{ACC}" fill-opacity="0.12" stroke="none"/>'
+                + _draw(f"M{p1[0]:.1f},{p1[1]:.1f} A{rr},{rr} 0 0 {sweep} {p2[0]:.1f},{p2[1]:.1f}", ACC, 1.5, 0.6, delay)
+                + _t(f"{lx:.1f}", f"{ly + 4:.1f}", lab, 11, ACC, 700, "middle", mono=False))
 
-    k, h, a = J["knF"], J["hip"], J["anF"]
-    v1, v2 = (h[0] - k[0], h[1] - k[1]), (a[0] - k[0], a[1] - k[1])
-    n1, n2 = math.hypot(*v1), math.hypot(*v2)
-    ang = math.degrees(math.acos((v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)))
-    p1 = (k[0] + 42 * v1[0] / n1, k[1] + 42 * v1[1] / n1)
-    p2 = (k[0] + 42 * v2[0] / n2, k[1] + 42 * v2[1] / n2)
-    sector = f"M{k[0]},{k[1]} L{p1[0]:.1f},{p1[1]:.1f} A42,42 0 0 0 {p2[0]:.1f},{p2[1]:.1f} Z"
+    markers = ""
+    for kname, (x, y) in J.items():
+        if kname == "head":
+            continue
+        markers += f'<rect x="{x - 4}" y="{y - 4}" width="8" height="8" fill="{PANEL}" stroke="{INK}" stroke-width="1.4"/>'
+    tags = ""
+    for kname, lab, dx, dy in (("hip", "HIP", -64, -10), ("knF", "KNE", 40, -6), ("anF", "ANK", -58, 6), ("sh", "SHO", -64, -18)):
+        x, y = J[kname]
+        tags += (f'<line x1="{x + (6 if dx > 0 else -6)}" y1="{y}" x2="{x + dx * 0.6:.0f}" y2="{y + dy}" stroke="{MUTED}" stroke-opacity="0.6"/>'
+                 + _t(x + dx, y + dy + 3, lab, 9, MUTED, 700, "start" if dx > 0 else "start", ls=1))
 
-    rows = [(115, "ANGOLO GINOCCHIO", f"{ang:.0f}°"), (200, "TEMPO DI CONTATTO", "218 ms"), (285, "CADENZA", "176 spm")]
-    rp = ""
-    for i, (y, lab, val) in enumerate(rows):
-        rp += _t(790, y, lab, 20, C_SKY, 600, op=0.85)
-        rp += _t(790, y + 46, val, 40, C_TEXT, 700, mono=True)
-        rp += f'<line x1="790" y1="{y + 66}" x2="1110" y2="{y + 66}" stroke="{C_SKY}" stroke-opacity="0.2" stroke-width="1.5"/>'
+    com = ((J["hip"][0] + J["sh"][0]) / 2, (J["hip"][1] + J["sh"][1]) / 2 + 30)
+    bx0, by0, bx1, by1, L = 268, 66, 560, 418, 26
+    br = "".join(f'<path d="M{cx_},{cy_ + dy * L} L{cx_},{cy_} L{cx_ + dx * L},{cy_}" fill="none"/>'
+                 for cx_, cy_, dx, dy in ((bx0, by0, 1, 1), (bx1, by0, -1, 1), (bx0, by1, 1, -1), (bx1, by1, -1, -1)))
 
-    # onda dell'oscillazione verticale che scorre
-    wave_pts = [(790 + i * 10, 398 + 15 * math.sin(2 * math.pi * i * 10 / 80)
-                 + 5 * math.sin(4 * math.pi * i * 10 / 80 + 1.0)) for i in range(50)]
-    wd = _smooth(wave_pts)
+    # pavimento in prospettiva
+    fy0, fy1, vx, vy = 424, 462, 430, 330
+    floor = []
+    for yy in (424, 430, 438, 448, 462):
+        floor.append(f'<line x1="60" y1="{yy}" x2="720" y2="{yy}"/>')
+    for xb in range(40, 841, 60):
+        xt = vx + (xb - vx) * (fy0 - vy) / (fy1 - vy)
+        floor.append(f'<line x1="{xb}" y1="{fy1}" x2="{xt:.1f}" y2="{fy0}"/>')
 
-    br = ""
-    x0, x1, y0, y1, L = 262, 560, 62, 432, 34
-    for (cx_, cy_, dx, dy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
-        br += f'<path d="M{cx_},{cy_ + dy * L} L{cx_},{cy_} L{cx_ + dx * L},{cy_}" fill="none"/>'
+    fig = (f'<g transform="translate(110,18)">'
+           + bones(MUTED, 2, 0.10).replace("<g ", '<g transform="translate(-84,0)" ', 1)
+           + bones(MUTED, 2, 0.22).replace("<g ", '<g transform="translate(-42,0)" ', 1)
+           + bones(INK, 2.2, 0.95, accent_leg=True)
+           + angle_arc(J["knF"], J["hip"], J["anF"], 30, "θ₁", 1.0)
+           + angle_arc(J["hip"], J["sh"], J["knF"], 36, "θ₂", 1.3)
+           + markers + tags
+           + f'<g stroke="{ACC2}" stroke-width="1.2"><line x1="{com[0]:.1f}" y1="{com[1]:.1f}" x2="{com[0]:.1f}" y2="404" stroke-dasharray="3 4"/></g>'
+           + f'<circle cx="{com[0]:.1f}" cy="{com[1]:.1f}" r="6" fill="none" stroke="{ACC2}" stroke-width="1.5"/>'
+           + f'<path d="M{com[0] - 6:.1f},{com[1]:.1f} A6,6 0 0 1 {com[0]:.1f},{com[1] - 6:.1f} L{com[0]:.1f},{com[1]:.1f} Z" fill="{ACC2}"/>'
+           + f'<path d="M{com[0] + 6:.1f},{com[1]:.1f} A6,6 0 0 1 {com[0]:.1f},{com[1] + 6:.1f} L{com[0]:.1f},{com[1]:.1f} Z" fill="{ACC2}"/>'
+           + _t(f"{com[0] + 12:.1f}", f"{com[1] + 4:.1f}", "CoM", 9.5, ACC2, 700)
+           + f'<g stroke="{INK}" stroke-opacity="0.7" stroke-width="1.5">{br}</g>'
+           + f'<rect x="{bx0}" y="{by0}" width="{bx1 - bx0}" height="2" fill="url(#sweep)">'
+             f'<animate attributeName="y" values="{by0};{by1};{by0}" dur="6s" repeatCount="indefinite"/></rect>'
+           + f'<rect x="{bx0}" y="{by0 - 22}" width="120" height="17" fill="{ACC}"/>'
+           + _t(bx0 + 60, by0 - 10, "POSE TRACKING", 9, PANEL, 700, "middle", ls=1.2)
+           + '</g>')
 
-    speed = "".join(
-        f'<line x1="{xa}" y1="{y}" x2="{xb}" y2="{y}" stroke="{C_SKY}" stroke-opacity="{o}" stroke-width="2" stroke-linecap="round" stroke-dasharray="40 30">'
-        f'<animate attributeName="stroke-dashoffset" values="0;70" dur="{d}s" repeatCount="indefinite"/></line>'
-        for xa, xb, y, o, d in [(60, 300, 150, 0.14, 1.1), (90, 290, 212, 0.2, 0.9), (50, 300, 272, 0.12, 1.3),
-                                (100, 270, 332, 0.18, 1.0), (70, 280, 382, 0.14, 1.2)])
+    # canali del ciclo del passo (2 cicli)
+    n = 160
+    ts = [i / (n - 1) for i in range(n)]
+    knee = [55 + 32 * math.sin(2 * math.pi * 2 * t - 1.2) + 14 * math.sin(4 * math.pi * 2 * t + 0.6) for t in ts]
+    osc = [math.sin(2 * math.pi * 4 * t) + 0.12 * math.sin(2 * math.pi * 8 * t) for t in ts]
+    gct = [1 if ((t * 4) % 1) < 0.36 else 0 for t in ts]
+    x0, w = 790, 370
+    ch = (_channel(x0, 140, w, 70, 1, "ANGOLO GINOCCHIO θ₁", "deg", knee, ACC, 0.4, "areaA")
+          + _channel(x0, 245, w, 70, 2, "OSCILLAZIONE VERTICALE", "cm", osc, ACC2, 0.7)
+          + _channel(x0, 350, w, 70, 3, "CONTATTO A TERRA", "on/off", gct, INK, 1.0, smooth=False)
+          + _x_axis(x0, w, 432, ["0%", "", "100%", "", "200%"], "")
+          + _cursor(x0, x0 + w, 126, 424, 4, 2.2))
 
-    body = f"""
-    <ellipse cx="400" cy="440" rx="330" ry="22" fill="{C_MAIN}" fill-opacity="0.18"/>
-    {speed}
-    <line x1="60" y1="424" x2="740" y2="424" stroke="{C_SKY}" stroke-opacity="0.3" stroke-width="2"/>
-    <line x1="60" y1="436" x2="740" y2="436" stroke="{C_SKY}" stroke-opacity="0.25" stroke-width="3" stroke-dasharray="26 18">
-        <animate attributeName="stroke-dashoffset" values="0;44" dur="0.8s" repeatCount="indefinite"/>
-    </line>
-    <g transform="translate(110,0)">
-        <g transform="translate(-140,0)" stroke="{C_MAIN}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.12">{skeleton()}</g>
-        <g transform="translate(-70,0)" stroke="{C_MAIN}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.3">{skeleton()}</g>
-        <g stroke="{C_MAIN}" stroke-opacity="0.35" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">{skeleton()}</g>
-        <g stroke="url(#lineG)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">{skeleton()}</g>
-        <path d="{sector}" fill="{C_CYAN}" fill-opacity="0.28" stroke="{C_CYAN}" stroke-width="2"/>
-        <ellipse cx="{J["toF"][0]}" cy="426" rx="8" ry="3" fill="none" stroke="{C_CYAN}" stroke-width="2">
-            <animate attributeName="rx" values="8;46" dur="1.4s" repeatCount="indefinite"/>
-            <animate attributeName="ry" values="3;10" dur="1.4s" repeatCount="indefinite"/>
-            <animate attributeName="stroke-opacity" values="0.8;0" dur="1.4s" repeatCount="indefinite"/>
-        </ellipse>
-        {joint_dots()}
-        <rect x="{x0}" y="{y0}" width="{x1 - x0}" height="3" fill="url(#sweepG)">
-            <animate attributeName="y" values="{y0};{y1};{y0}" dur="5s" repeatCount="indefinite"/>
-        </rect>
-        <g stroke="{C_CYAN}" stroke-width="4" stroke-linecap="round">{br}</g>
-        <rect x="{x0}" y="22" width="168" height="30" rx="15" fill="{C_DEEP}" stroke="{C_CYAN}" stroke-opacity="0.7" stroke-width="2"/>
-        {_t(x0 + 84, 44, "ATLETA 98%", 18, C_CYAN, 700, "middle", mono=True)}
-    </g>
-    <path d="M{k[0] + 110 + 8},{k[1]} C650,{k[1]} 700,150 760,150" fill="none" stroke="{C_SKY}" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="2 7"/>
-    {_panel(760, 60, 380, 380)}
-    {rp}
-    {_t(790, 352, "OSCILLAZIONE VERTICALE", 15, C_SKY, 600, mono=True, op=0.6)}
-    {_chip(1110, 336, "8.4 cm", C_CYAN, 14, "end")}
-    <clipPath id="wavewin"><rect x="790" y="364" width="320" height="60"/></clipPath>
-    <g clip-path="url(#wavewin)">
-        <g>
-            <path d="{wd}" fill="none" stroke="{C_MAIN}" stroke-opacity="0.3" stroke-width="9" stroke-linecap="round"/>
-            <path d="{wd}" fill="none" stroke="url(#lineG)" stroke-width="3.5" stroke-linecap="round"/>
-            <animateTransform attributeName="transform" type="translate" from="0 0" to="-80 0" dur="2s" repeatCount="indefinite"/>
-        </g>
-    </g>
-    """
-    return _svg(body)
+    body = (f'<g stroke="{LINE}" stroke-width="1">{"".join(floor)}</g>'
+            + fig
+            + f'<line x1="745" y1="120" x2="745" y2="450" stroke="{LINE}" stroke-dasharray="3 5"/>'
+            + ch)
+    return _svg(body, 7, "Biomeccanica del passo", "POSA · ANGOLI ARTICOLARI · CICLO")
 
 
 SVG_HOME = _scene_home()
 SVG_ANALISI = _scene_analisi()
-SVG_STATS = _scene_stats()
+SVG_STATS = build_stats_svg()
 SVG_KPI = _scene_kpi()
 SVG_ML = _scene_ml()
 SVG_PLAN = _scene_plan()
