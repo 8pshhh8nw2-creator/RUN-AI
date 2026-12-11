@@ -1,10 +1,15 @@
 import io
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-# Dataset incorporato nel codice: non serve caricare nessun file.
-# (Colonne tecniche come id corsa e orario di inizio sono state tolte.)
+# =========================================================
+# DATI REALI RUNAI (N-of-1)
+# - Studio: 10/11/2025 -> 24/09/2026  = sedute di training/validazione
+# - Dopo il 24/09/2026                = test esterno
+# Colonne tecniche (id corsa, orario) gia' tolte.
+# =========================================================
 CSV_DATI = """
 data,distanza_km,velocita_kmh,fc_media,fc_max,calorie,gradi_celsius,rpe,ore_sonno,stress_mentale,ore_lavorate,SMA,dislivello_m,cad_media,velocita_vento_kmh,trimp,sRPE_Load
 2025-01-12,5.31,10.44,162.2,179.0,323.0,7.9,7.0,6.0,4.5,0.0,5.25,32.0,158.0,11.9,69.49,213.71
@@ -64,11 +69,32 @@ data,distanza_km,velocita_kmh,fc_media,fc_max,calorie,gradi_celsius,rpe,ore_sonn
 2026-09-28,6.55,10.03,164.4,180.2,397.0,26.6,8.0,6.5,6.4,3.5,7.88,16.0,159.0,14.4,94.09,313.36
 """
 
+# Corse di TEST ESTERNO (dopo il 24/09/2026).
+# Incolla qui le altre corse nuove, stesse colonne di CSV_DATI (riga di intestazione inclusa).
+CSV_TEST_EXTRA = """
+"""
+
+INIZIO_STUDIO = pd.Timestamp("2025-11-10")
+CUTOFF = pd.Timestamp("2026-09-24")           # ultima seduta del dataset di studio
+
+# Pulizia documentata (ogni scelta e' qui, visibile e modificabile)
+FC_MEDIA_MIN_PLAUSIBILE = 110                  # sotto questo valore la FC media e' un errore di sensore
+
+
+def _leggi(txt):
+    txt = txt.strip()
+    if not txt:
+        return pd.DataFrame()
+    return pd.read_csv(io.StringIO(txt), parse_dates=["data"])
+
 
 @st.cache_data
 def carica_dati():
-    """Restituisce i dati reali con gli stessi nomi di colonna di genera_dati()."""
-    raw = pd.read_csv(io.StringIO(CSV_DATI.strip()), parse_dates=["data"])
+    """Dati reali, puliti, con gli stessi nomi di colonna usati nel resto dell'app."""
+    raw = pd.concat([_leggi(CSV_DATI), _leggi(CSV_TEST_EXTRA)], ignore_index=True)
+
+    # 1) fuori dalla finestra dello studio (es. 2025-01-12): esclusa
+    raw = raw[raw["data"] >= INIZIO_STUDIO].copy()
 
     df = pd.DataFrame({
         "Giorno": raw["data"],
@@ -88,14 +114,35 @@ def carica_dati():
         "Vento (km/h)": raw["velocita_vento_kmh"],
         "TRIMP": raw["trimp"],
         "sRPE Load": raw["sRPE_Load"],
-    })
+    }).sort_values("Giorno", kind="stable").reset_index(drop=True)
 
-    df["Rischio Infortunio"] = (
-        (df["RPE"] > 7) & (df["Ore Sonno"] < 6.5) & (df["FC Media"] > 155)
-    ).astype(int)
+    # 2) FC media non plausibile (es. 22/01/2026: 93 bpm con FC max 176) -> segnalata.
+    #    Non e' usata come input dei modelli; i grafici sulla FC possono escluderla.
+    df["FC anomala"] = df["FC Media"] < FC_MEDIA_MIN_PLAUSIBILE
 
-    return df.sort_values("Giorno").reset_index(drop=True)
+    # 3) passo in s/km (target del modello del passo)
+    df["Passo (s/km)"] = 3600 / df["Velocità (km/h)"]
+
+    # 4) km nei 7 giorni di calendario PRECEDENTI (seduta del giorno esclusa)
+    km7 = []
+    for g in df["Giorno"]:
+        m = (df["Giorno"] < g) & (df["Giorno"] >= g - pd.Timedelta(days=7))
+        km7.append(float(df.loc[m, "Distanza (km)"].sum()))
+    df["Km 7gg"] = km7
+
+    # 5) insieme di appartenenza
+    df["Set"] = np.where(df["Giorno"] <= CUTOFF, "studio", "test esterno")
+
+    # 6) target "seduta molto impegnativa": RPE >= 8 (si conosce solo DOPO la corsa,
+    #    quindi e' un target e non entra mai tra gli input)
+    df["RPE Alto"] = (df["RPE"] >= 8).astype(int)
+
+    # Compatibilita' con le pagine non ancora aggiornate: la vecchia colonna
+    # ora coincide con "RPE Alto" (non e' piu' una regola inventata su FC/sonno).
+    df["Rischio Infortunio"] = df["RPE Alto"]
+
+    return df
 
 
-# alias: il resto dell'app può continuare a chiamare genera_dati()
+# alias: il resto dell'app puo' continuare a chiamare genera_dati()
 genera_dati = carica_dati
